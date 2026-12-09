@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const S = window.Store;
-  const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, useStore, publicUrl, fail } = window.UI;
+  const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, copyLink, isPreview, PREVIEW_MSG, useStore, publicUrl, fail } = window.UI;
   const Sc = window.Screens, P = window.PublicUI, { Settings } = window.SettingsUI;
 
   const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes'];
@@ -33,12 +33,13 @@
       <p class="mut" style="margin:0 0 14px">Mande para clientes, coloque na bio do Instagram e no status do WhatsApp.</p>
       <div class="kbd" style="display:block;padding:14px;font-size:14px;margin-bottom:14px">${publicUrl(ctx.profile.slug)}</div>
       <div class="grid g2">
-        <button class="btn pri" onClick=${() => copyText(url)}><${Icon} n="copy" s="s" />Copiar link</button>
-        <a class="btn sec" href=${'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</a>
-        <button class="btn sec" onClick=${() => copyText(msg, 'Mensagem copiada')}><${Icon} n="mail" s="s" />Copiar mensagem</button>
+        <button class="btn pri" onClick=${() => copyLink(ctx.profile.slug)}><${Icon} n="copy" s="s" />Copiar link</button>
+        ${isPreview() ? html`<button class="btn sec" onClick=${() => toast(PREVIEW_MSG)}><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</button>`
+          : html`<a class="btn sec" href=${'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</a>`}
+        <button class="btn sec" onClick=${() => (isPreview() ? toast(PREVIEW_MSG) : copyText(msg, 'Mensagem copiada'))}><${Icon} n="mail" s="s" />Copiar mensagem</button>
         <a class="btn sec" href=${'#b-' + ctx.profile.slug} onClick=${onClose}><${Icon} n="eye" s="s" />Abrir página</a>
       </div>
-      ${!window.BARBEROS_REMOTE && html`<p class="hint" style="margin:14px 0 0">O domínio <span class="kbd">barberos.app</span> é ilustrativo nesta pré-visualização.</p>`}
+      ${isPreview() && html`<p class="hint" style="margin:14px 0 0">Endereço de exemplo. O link verdadeiro aparece aqui quando o app estiver publicado.</p>`}
     </${Sheet}>`;
   }
 

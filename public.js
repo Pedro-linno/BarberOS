@@ -175,7 +175,7 @@
     const nextFree = minSvc && S.nextFree(prof.id, minSvc.id, t);
     const isOwner = viewer && viewer.shop && viewer.shop.id === shop.id;
     const url = 'https://' + publicUrl(slug);
-    const share = async () => { try { if (navigator.share) { await navigator.share({ title: prof.display_name, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } copyText(url); };
+    const share = async () => { if (window.UI.isPreview()) return toast(window.UI.PREVIEW_MSG); try { if (navigator.share) { await navigator.share({ title: prof.display_name, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } copyText(url); };
     const wd = C.weekdayOf(t);
     return html`<div class="pub fadein" style=${`--acc:${accent}`}>
       ${isOwner && html`<div class="owner-bar"><span class="row g8"><${Icon} n="eye" s="s" />Você está vendo sua página pública</span><a class="btn sm sec" href="#ajustes">Editar</a></div>`}
@@ -199,7 +199,7 @@
             <button class="btn pri lg" onClick=${() => setFlow({})} disabled=${!services.length}><${Icon} n="calendar" s="s" />Agendar horário</button>
             ${shop.whatsapp && html`<a class="btn sec lg" href=${waLink(shop.whatsapp, `Olá ${firstName(prof.display_name)}! Vi sua página no Barber OS.`)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />WhatsApp</a>`}
           </div>
-          <div class="row g8" style="margin-top:12px"><span class="kbd grow ellip" style="padding:10px 12px">${publicUrl(slug)}</span><button class="btn sec sm" onClick=${() => copyText(url)}><${Icon} n="copy" s="s" />Copiar link</button></div>
+          <div class="row g8" style="margin-top:12px"><span class="kbd grow ellip" style="padding:10px 12px">${publicUrl(slug)}</span><button class="btn sec sm" onClick=${() => window.UI.copyLink(slug)}><${Icon} n="copy" s="s" />Copiar link</button></div>
         </div>
 
         <section class="pub-sec"><h2>Serviços</h2>

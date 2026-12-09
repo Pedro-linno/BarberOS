@@ -3,7 +3,7 @@
   'use strict';
   const C = window.Core, S = window.Store;
   const { html, useState, useEffect, useMemo, useRef, Icon, Avatar, Status, Empty, Sheet, Confirm, Input, Textarea, Select, PhoneInput, Switch, Seg, ImageUpload, DateStrip, BarChart, LineChart,
-    useStore, useNow, toast, fail, copyText, haptic, today, longDate, shortDate, relDay, greet, firstName, untilLabel, ago, waLink, publicUrl, WD, WDL, MON, dParts } = window.UI;
+    useStore, useNow, toast, fail, copyText, copyLink, haptic, today, longDate, shortDate, relDay, greet, firstName, untilLabel, ago, waLink, publicUrl, WD, WDL, MON, dParts } = window.UI;
 
   const byStart = (a, b) => a.start_at.localeCompare(b.start_at);
   const mapBy = (arr) => Object.fromEntries(arr.map((x) => [x.id, x]));
@@ -44,7 +44,7 @@
     const steps = [
       { done: D.svcs.length > 0, label: 'Cadastre seu primeiro serviço', act: () => open('service', {}) },
       { done: !!ctx.profile.avatar && !!ctx.profile.bio, label: 'Complete seu perfil público', act: () => go('ajustes') },
-      { done: D.appts.length > 0, label: 'Compartilhe seu link e receba a primeira reserva', act: () => copyText('https://' + publicUrl(slug)) }
+      { done: D.appts.length > 0, label: 'Compartilhe seu link e receba a primeira reserva', act: () => copyLink(slug) }
     ];
     const setup = steps.some((s) => !s.done);
 
@@ -69,7 +69,7 @@
               <div class="grow"><div class="t2">${(cli[next.client_id] || {}).name}</div>
                 <div class="mut">${(svc[next.service_id] || {}).name} · <span class="num">${relDay(C.ymdOf(next.start_at, tz), tz)}, ${hm(next.start_at, tz)}</span></div></div>
               <${Icon} n="chevron-right" /></div></button>`
-          : html`<div class="card"><${Empty} icon="calendar-check" title="Nenhum atendimento por vir" text="Compartilhe seu link para os clientes reservarem direto na sua agenda." action=${html`<button class="btn pri" onClick=${() => copyText('https://' + publicUrl(slug))}><${Icon} n="link" s="s" />Copiar meu link</button>`} /></div>`}
+          : html`<div class="card"><${Empty} icon="calendar-check" title="Nenhum atendimento por vir" text="Compartilhe seu link para os clientes reservarem direto na sua agenda." action=${html`<button class="btn pri" onClick=${() => copyLink(slug)}><${Icon} n="link" s="s" />Copiar meu link</button>`} /></div>`}
 
           <div><div class="row between" style="margin-bottom:10px"><h2 class="t3">Resumo do dia</h2><span class="sm mut">${WD[C.weekdayOf(t)]}, ${shortDate(t)}</span></div>
           <div class="grid g2 g4c">
@@ -99,7 +99,7 @@
             <div class="row g8"><${Icon} n="link" cls="acc" /><b class="t3">Seu link de agendamento</b></div>
             <p class="mut sm" style="margin:8px 0 14px">Clientes abrem, escolhem o corte e reservam sem instalar nada.</p>
             <div class="row g8"><span class="kbd grow ellip" style="padding:10px 12px">${publicUrl(slug)}</span>
-              <button class="ibtn" aria-label="Copiar link" onClick=${() => copyText('https://' + publicUrl(slug))}><${Icon} n="copy" /></button></div>
+              <button class="ibtn" aria-label="Copiar link" onClick=${() => copyLink(slug)}><${Icon} n="copy" /></button></div>
             <a class="btn sec block" style="margin-top:12px" href=${'#b-' + slug}><${Icon} n="eye" s="s" />Ver minha página</a>
           </div>
         </div>

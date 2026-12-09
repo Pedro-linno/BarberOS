@@ -23,7 +23,11 @@
   const ago = (iso) => { const m = Math.round((Date.now() - +new Date(iso)) / 60000); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); if (hh < 24) return `há ${hh} h`; return `há ${Math.floor(hh / 24)} d`; };
   const haptic = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
   const waLink = (e164, text) => `https://wa.me/${String(e164 || '').replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}`;
-  const publicUrl = (slug) => (window.BARBEROS_REMOTE ? `${location.host}${location.pathname.replace(/index\.html$/, '')}#b-${slug}` : `barberos.app/b/${slug}`);
+  /* No preview o link real ainda não existe: mostramos um endereço de exemplo reservado (.example nunca abre site de terceiros). */
+  const isPreview = () => !window.BARBEROS_REMOTE;
+  const publicUrl = (slug) => (window.BARBEROS_REMOTE ? `${location.host}${location.pathname.replace(/index\.html$/, '')}#b-${slug}` : `seu-link.example/b/${slug}`);
+  const PREVIEW_MSG = 'Na pré-visualização o link ainda não é público. Ele passa a funcionar quando o app estiver publicado.';
+  const copyLink = (slug) => (isPreview() ? toast(PREVIEW_MSG) : copyText('https://' + publicUrl(slug)));
   const CFG = window.BARBEROS_CONFIG || {};
   /* Push só é oferecido quando a infraestrutura existe de fato: service worker + PushManager + chave VAPID pública configurada. */
   const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.vapidPublicKey;
@@ -242,7 +246,7 @@
 
   window.UI = {
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
-    WD, WDL, MON, CFG, pushReady, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, dParts,
+    WD, WDL, MON, CFG, pushReady, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
     Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
     ImageUpload, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
