@@ -138,22 +138,133 @@
   function Skel({ h: hh = 16, w = '100%', r }) { return html`<div class="skel" style=${`height:${hh}px;width:${w};${r ? 'border-radius:' + r : ''}`}></div>`; }
 
   /* ---------- Upload de imagem com compressão ---------- */
-  function ImageUpload({ value, onChange, label, ratio = '1/1', max = 1200, round, hint = 'JPG, PNG ou WebP · até 10 MB' }) {
+  /* ---------- Enquadramento de fotos (arrastar, zoom, girar) ---------- */
+  const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  function checkFile(f) {
+    if (!f || !OK_TYPES.includes(f.type)) throw Object.assign(new Error('Formato não suportado. Use JPG, PNG ou WebP.'), { userMessage: 'Formato não suportado. Use JPG, PNG ou WebP.' });
+    if (f.size > 10 * 1024 * 1024) throw Object.assign(new Error('Imagem acima de 10 MB.'), { userMessage: 'Imagem acima de 10 MB.' });
+  }
+  const parseRatio = (r) => { if (typeof r === 'number') return r; const [a, b] = String(r).split('/').map(Number); return a / (b || 1); };
+  function loadImg(src) {
+    return new Promise((res, rej) => {
+      const i = new Image();
+      if (!/^(data:|blob:)/.test(src)) i.crossOrigin = 'anonymous';
+      i.onload = () => res(i); i.onerror = () => rej(Object.assign(new Error('img'), { userMessage: 'Não foi possível abrir a imagem.' })); i.src = src;
+    });
+  }
+  function rotated(img, quarter) {
+    if (!quarter) return img;
+    const c = document.createElement('canvas'), w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    const odd = quarter % 2 === 1; c.width = odd ? h : w; c.height = odd ? w : h;
+    const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(quarter * Math.PI / 2); x.drawImage(img, -w / 2, -h / 2);
+    return c;
+  }
+  const dims = (im) => ({ w: im.naturalWidth || im.width, h: im.naturalHeight || im.height });
+  function exportCrop(im, aspect, outW, view) {
+    // view: { s (px de tela por px da imagem), ox, oy (canto da imagem no quadro), fw (largura do quadro) }
+    const fh = view.fw / aspect, outH = Math.round(outW / aspect);
+    const c = document.createElement('canvas'); c.width = outW; c.height = outH;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(im, -view.ox / view.s, -view.oy / view.s, view.fw / view.s, fh / view.s, 0, 0, outW, outH);
+    let out = c.toDataURL('image/webp', 0.85);
+    if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', 0.85);
+    return out;
+  }
+  /* corte automático centralizado (usado ao enviar várias fotos de uma vez) */
+  async function autoCrop(src, ratio, outW) {
+    const im = await loadImg(src), a = parseRatio(ratio), { w, h } = dims(im), fw = 1000, fh = fw / a;
+    const s = Math.max(fw / w, fh / h);
+    return exportCrop(im, a, Math.min(outW, Math.round(w * Math.min(1, outW / w)) || outW), { s, ox: (fw - w * s) / 2, oy: (fh - h * s) / 2, fw });
+  }
+
+  function Cropper({ src, ratio = '1/1', round, outW = 1200, title = 'Ajustar enquadramento', onDone, onClose }) {
+    const aspect = parseRatio(ratio);
+    const frame = useRef(); const [fw, setFw] = useState(0);
+    const [base, setBase] = useState(null); const [quarter, setQuarter] = useState(0);
+    const [z, setZ] = useState(1); const [off, setOff] = useState({ x: 0, y: 0 });
     const [busy, setBusy] = useState(false);
-    const id = useMemo(() => 'f' + ++fid, []);
-    const pick = async (e) => {
-      const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
-      setBusy(true);
-      try { onChange(await window.Store.compressImage(f, { max })); } catch (er) { fail(er); } finally { setBusy(false); }
+    const pts = useRef(new Map()); const pinch = useRef(null);
+    useEffect(() => { loadImg(src).then(setBase).catch((e) => { fail(e); onClose(); }); }, [src]);
+    useEffect(() => { if (!frame.current) return; const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; requestAnimationFrame(() => setFw(w)); }); ro.observe(frame.current); return () => ro.disconnect(); }, [base]);
+    const im = useMemo(() => (base ? rotated(base, quarter) : null), [base, quarter]);
+    const imSrc = useMemo(() => (im ? (im.toDataURL ? im.toDataURL('image/png') : im.src) : ''), [im]);
+    const fh = fw / aspect;
+    const d = im ? dims(im) : { w: 1, h: 1 };
+    const cover = fw ? Math.max(fw / d.w, fh / d.h) : 1;
+    const s = cover * z;
+    const clamp = (o, sc = s) => ({ x: Math.min(0, Math.max(fw - d.w * sc, o.x)), y: Math.min(0, Math.max(fh - d.h * sc, o.y)) });
+    // centraliza ao abrir/girar
+    useEffect(() => { if (im && fw) { setZ(1); setOff({ x: (fw - d.w * cover) / 2, y: (fh - d.h * cover) / 2 }); } }, [im, fw]);
+    const zoomTo = (nz, cx = fw / 2, cy = fh / 2) => {
+      nz = Math.min(5, Math.max(1, nz)); const ns = cover * nz;
+      setOff((o) => clamp({ x: cx - ((cx - o.x) / s) * ns, y: cy - ((cy - o.y) / s) * ns }, ns)); setZ(nz);
     };
+    const down = (e) => { e.currentTarget.setPointerCapture(e.pointerId); pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.current.size === 2) { const [a, b] = [...pts.current.values()]; pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), z }; } };
+    const move = (e) => {
+      const p = pts.current.get(e.pointerId); if (!p) return;
+      const np = { x: e.clientX, y: e.clientY }; pts.current.set(e.pointerId, np);
+      if (pts.current.size === 2 && pinch.current) {
+        const [a, b] = [...pts.current.values()]; const r = frame.current.getBoundingClientRect();
+        zoomTo(pinch.current.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.current.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      } else if (pts.current.size === 1) setOff((o) => clamp({ x: o.x + np.x - p.x, y: o.y + np.y - p.y }));
+    };
+    const up = (e) => { pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; };
+    const wheel = (e) => { e.preventDefault(); const r = frame.current.getBoundingClientRect(); zoomTo(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), e.clientX - r.left, e.clientY - r.top); };
+    useEffect(() => { const el = frame.current; if (!el) return; el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel); });
+    const key = (e) => {
+      const st = 12, m = { ArrowLeft: [st, 0], ArrowRight: [-st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
+      if (m) { e.preventDefault(); setOff((o) => clamp({ x: o.x + m[0], y: o.y + m[1] })); }
+      if (e.key === '+' || e.key === '=') zoomTo(z * 1.1); if (e.key === '-') zoomTo(z / 1.1);
+    };
+    const apply = () => {
+      setBusy(true);
+      try { const w = Math.min(outW, Math.round((fw / s))) || outW; onDone(exportCrop(im, aspect, Math.max(w, Math.min(outW, 320)), { s, ox: off.x, oy: off.y, fw })); haptic(); onClose(); }
+      catch (e) { fail(Object.assign(e, { userMessage: e.name === 'SecurityError' ? 'Essa imagem não pode ser editada aqui. Envie a foto de novo.' : 'Não foi possível recortar a imagem.' })); setBusy(false); }
+    };
+    return html`<${Sheet} title=${title} onClose=${onClose} footer=${html`
+      <button class="btn sec" onClick=${onClose}>Cancelar</button>
+      <button class="btn pri" disabled=${!im || busy} onClick=${apply}>${busy ? html`<span class="spin"></span>` : html`<${Icon} n="check" s="s" />Aplicar`}</button>`}>
+      <div class="crop-wrap">
+        <div class=${'crop ' + (round ? 'round' : '')} ref=${frame} style=${`aspect-ratio:${aspect}`} tabindex="0" role="application"
+          aria-label="Área de enquadramento: arraste para posicionar, use + e − para zoom, setas para mover"
+          onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onKeyDown=${key}>
+          ${im ? html`<img src=${imSrc} alt="" draggable="false" style=${`width:${d.w * s}px;height:${d.h * s}px;transform:translate(${off.x}px,${off.y}px)`} />` : html`<div class="skel" style="position:absolute;inset:0"></div>`}
+          <div class="crop-grid" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="row g8" style="margin-top:16px">
+        <button class="ibtn sm" aria-label="Diminuir zoom" onClick=${() => zoomTo(z / 1.15)} style="font-size:20px">−</button>
+        <input type="range" class="range grow" min="1" max="5" step="0.01" value=${z} onInput=${(e) => zoomTo(+e.target.value)} aria-label="Zoom" />
+        <button class="ibtn sm" aria-label="Aumentar zoom" onClick=${() => zoomTo(z * 1.15)} style="font-size:20px">+</button>
+        <span class="xs mut num" style="width:42px;text-align:right">${Math.round(z * 100)}%</span>
+      </div>
+      <div class="row g8 wrap" style="margin-top:10px">
+        <button class="btn sec sm" onClick=${() => setQuarter((q) => (q + 3) % 4)}><${Icon} n="refresh-cw" s="s" />Girar</button>
+        <button class="btn ghost sm" onClick=${() => { setZ(1); setOff({ x: (fw - d.w * cover) / 2, y: (fh - d.h * cover) / 2 }); }}>Centralizar</button>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Arraste a foto para posicionar. Use a barra, a pinça ou a roda do mouse para aproximar.</p>
+    </${Sheet}>`;
+  }
+
+  function ImageUpload({ value, onChange, label, ratio = '1/1', max = 1200, round, hint = 'JPG, PNG ou WebP · até 10 MB' }) {
+    const [crop, setCrop] = useState(null);
+    const id = useMemo(() => 'f' + ++fid, []);
+    const pick = (e) => {
+      const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { checkFile(f); setCrop({ src: URL.createObjectURL(f), temp: true }); } catch (er) { fail(er); }
+    };
+    const close = () => { if (crop && crop.temp) URL.revokeObjectURL(crop.src); setCrop(null); };
     return html`<div class="field"><span class="flabel">${label}</span>
       <label class="upl" style=${`aspect-ratio:${ratio};${round ? 'border-radius:50%;width:120px' : ''}`} for=${id}>
         ${value && html`<img src=${value} alt="" />`}
         <span class="col g4" style="align-items:center;position:relative;z-index:1;${value ? 'background:rgba(0,0,0,.55);color:#fff;padding:8px 12px;border-radius:10px' : ''}">
-          ${busy ? html`<span class="spin"></span>` : html`<${Icon} n=${value ? 'refresh-cw' : 'upload'} />`}<span class="sm">${busy ? 'Otimizando…' : value ? 'Trocar' : 'Enviar foto'}</span></span>
+          <${Icon} n=${value ? 'refresh-cw' : 'upload'} /><span class="sm">${value ? 'Trocar' : 'Enviar foto'}</span></span>
         <input id=${id} type="file" accept="image/jpeg,image/png,image/webp" onChange=${pick} aria-label=${label} />
       </label>
-      ${!round && html`<div class="row between"><span class="hint">${hint}</span>${value && html`<button class="btn ghost sm" type="button" onClick=${() => onChange('')}>Remover</button>`}</div>`}
+      <div class="row between wrap g4">${!round && html`<span class="hint">${hint}</span>`}
+        <span class="row g4">${value && html`<button class="btn ghost sm" type="button" onClick=${() => setCrop({ src: value })}><${Icon} n="sliders-horizontal" s="s" />Ajustar</button>`}
+        ${value && !round && html`<button class="btn ghost sm" type="button" onClick=${() => onChange('')}>Remover</button>`}</span></div>
+      ${crop && html`<${Cropper} src=${crop.src} ratio=${ratio} round=${round} outW=${max} title=${'Enquadrar ' + label.toLowerCase()} onDone=${onChange} onClose=${close} />`}
     </div>`;
   }
 
@@ -248,6 +359,6 @@
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
     WD, WDL, MON, CFG, pushReady, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
     Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
-    ImageUpload, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
+    ImageUpload, Cropper, autoCrop, checkFile, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
 })();

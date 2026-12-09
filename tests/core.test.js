@@ -113,9 +113,9 @@ test('faturamento: cancelados nunca contam, realizado ≠ projetado, ticket méd
     mk('g', '2026-12-08', '15:00', 'no_show', 4500)
   ];
   const payments = [
-    { appointment_id: 'a', amount_cents: 4500, method: 'pix' },
-    { appointment_id: 'b', amount_cents: 7000, method: 'dinheiro' },
-    { appointment_id: 'c', amount_cents: 9900, method: 'pix', voided: true }
+    { appointment_id: 'a', amount_cents: 4500, method: 'pix', paid_at: C.zonedToUtc('2026-12-08', '10:40', TZ).toISOString() },
+    { appointment_id: 'b', amount_cents: 7000, method: 'dinheiro', paid_at: C.zonedToUtc('2026-12-08', '12:00', TZ).toISOString() },
+    { appointment_id: 'c', amount_cents: 9900, method: 'pix', voided: true, paid_at: C.zonedToUtc('2026-12-08', '12:30', TZ).toISOString() }
   ];
   const f = C.finance({ appointments, payments, services: [{ id: 'v1', name: 'Corte' }, { id: 'v2', name: 'Combo' }], from: '2026-12-08', to: '2026-12-09', tz: TZ, now: C.zonedToUtc('2026-12-09', '12:00', TZ) });
   assert.equal(f.realized, 11500);
@@ -159,7 +159,29 @@ test('telefone, moeda e slug', () => {
   assert.equal(C.formatPhoneBR('+5511987654321'), '(11) 98765-4321');
   assert.equal(C.fmtBRL(264000), 'R$ 2.640,00');
   assert.equal(C.parseBRL('R$ 45,90'), 4590);
+  assert.equal(C.parseBRL('40.00'), 4000);
+  assert.equal(C.parseBRL('40'), 4000);
+  assert.equal(C.parseBRL('1.234,50'), 123450);
+  assert.equal(C.parseBRL('1.234'), 123400);
   assert.equal(C.slugify('João Cortes & Barba'), 'joao-cortes-barba');
   assert.equal(C.slugError('joao-cortes'), null);
   assert.ok(C.slugError('admin')); assert.ok(C.slugError('a')); assert.ok(C.slugError('joao', ['joao']));
+});
+
+test('faturamento: recebimento conta no dia em que o dinheiro entrou (bug do "receber" que não aparecia)', () => {
+  const mk = (id, ymd, hm, status, price) => ({ id, service_id: 'v1', professional_id: 'p1', status, price_cents: price, start_at: C.zonedToUtc(ymd, hm, TZ).toISOString() });
+  const today = '2026-12-09', nowT = C.zonedToUtc(today, '17:00', TZ);
+  // atendimento de amanhã pago adiantado hoje, e um de ontem recebido só hoje
+  const appointments = [mk('fut', '2026-12-10', '10:00', 'completed', 5000), mk('old', '2026-12-08', '15:00', 'completed', 4000), mk('can', today, '09:00', 'cancelled', 3000)];
+  const payments = [
+    { appointment_id: 'fut', amount_cents: 5000, method: 'pix', paid_at: C.zonedToUtc(today, '16:00', TZ).toISOString() },
+    { appointment_id: 'old', amount_cents: 4000, method: 'dinheiro', paid_at: C.zonedToUtc(today, '16:30', TZ).toISOString() },
+    { appointment_id: 'can', amount_cents: 3000, method: 'pix', paid_at: C.zonedToUtc(today, '09:00', TZ).toISOString() }
+  ];
+  const f = C.finance({ appointments, payments, services: [], from: today, to: today, tz: TZ, now: nowT });
+  assert.equal(f.realized, 9000, 'entra hoje, cancelado não conta');
+  assert.equal(f.paidCount, 2); assert.equal(f.avgTicket, 4500);
+  assert.equal(f.series[0].realized, 9000);
+  const y = C.finance({ appointments, payments, services: [], from: '2026-12-08', to: '2026-12-08', tz: TZ, now: nowT });
+  assert.equal(y.realized, 0); assert.equal(y.receivable, 0, 'já foi pago, não fica a receber');
 });

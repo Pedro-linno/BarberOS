@@ -471,7 +471,11 @@
       if ('phone' in patch) o.phone = patch.phone || null; if ('notes' in patch) o.notes = patch.notes || null;
       return o;
     }
-    if (table === 'gallery') { if ('sort' in patch) o.sort = patch.sort; if ('caption' in patch) o.caption = patch.caption; return o; }
+    if (table === 'gallery') {
+      if ('sort' in patch) o.sort = patch.sort; if ('caption' in patch) o.caption = patch.caption;
+      if ('image' in patch) { const image = await up(patch.image, r.shop_id, 'gallery'); if (image !== patch.image) { r.image = image; emit('local'); } o.image_url = image; }
+      return o;
+    }
     return { ...patch };
   }
 

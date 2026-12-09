@@ -57,11 +57,20 @@
         toast('Perfil salvo'); haptic();
       } catch (e) { fail(e); }
     };
+    const [gcrop, setGcrop] = useState(null);
     const addPhotos = async (e) => {
       const files = Array.from(e.target.files || []); e.target.value = '';
-      for (const file of files.slice(0, 8)) { try { const img = await S.compressImage(file, { max: 1100, quality: 0.78 }); S.insert('gallery', { shop_id: sh.id, image: img, sort: gallery.length }); } catch (er) { fail(er); break; } }
-      if (files.length) toast('Galeria atualizada');
+      if (!files.length) return;
+      try { files.forEach(window.UI.checkFile); } catch (er) { return fail(er); }
+      if (files.length === 1) return setGcrop({ src: URL.createObjectURL(files[0]), temp: true });
+      for (const file of files.slice(0, 8)) {
+        const url = URL.createObjectURL(file);
+        try { S.insert('gallery', { shop_id: sh.id, image: await window.UI.autoCrop(url, '4/5', 1080), sort: gallery.length }); } catch (er) { fail(er); break; } finally { URL.revokeObjectURL(url); }
+      }
+      toast('Fotos enquadradas no centro. Toque em Ajustar para mudar.');
     };
+    const closeG = () => { if (gcrop && gcrop.temp) URL.revokeObjectURL(gcrop.src); setGcrop(null); };
+    const doneG = (img) => { try { if (gcrop.id) S.update('gallery', gcrop.id, { image: img }); else S.insert('gallery', { shop_id: sh.id, image: img, sort: gallery.length }); toast('Galeria atualizada'); } catch (er) { fail(er); } };
     const p = { ...f };
     return html`<div class="ob-grid">
       <div class="stack">
@@ -95,12 +104,14 @@
         <div class="card pad-l stack">
           <div class="row between"><h2 class="t3">Galeria de cortes</h2><label class="btn sec sm" style="position:relative;overflow:hidden"><${Icon} n="upload" s="s" />Adicionar fotos<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange=${addPhotos} style="position:absolute;inset:0;opacity:0;cursor:pointer" aria-label="Adicionar fotos à galeria" /></label></div>
           ${gallery.length ? html`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${gallery.map((g) => html`<div style="position:relative" key=${g.id}><img src=${g.image} alt="" style="width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;display:block" />
-              <button class="ibtn sm glass" style="position:absolute;top:6px;right:6px" aria-label="Remover foto" onClick=${() => { S.remove('gallery', g.id); toast('Foto removida'); }}><${Icon} n="trash-2" s="s" /></button></div>`)}</div>`
-            : html`<p class="mut sm" style="margin:0">Mostre seus melhores cortes. As fotos são comprimidas antes de salvar.</p>`}
+              <button class="ibtn sm glass" style="position:absolute;top:6px;right:6px" aria-label="Remover foto" onClick=${() => { S.remove('gallery', g.id); toast('Foto removida'); }}><${Icon} n="trash-2" s="s" /></button>
+              <button class="ibtn sm glass" style="position:absolute;top:6px;left:6px" aria-label="Ajustar enquadramento" onClick=${() => setGcrop({ src: g.image, id: g.id })}><${Icon} n="sliders-horizontal" s="s" /></button></div>`)}</div>`
+            : html`<p class="mut sm" style="margin:0">Mostre seus melhores cortes. Cada foto é enquadrada em 4:5 e comprimida antes de salvar.</p>`}
         </div>
         <div class="row g8 savebar"><button class="btn sec ob-prev-hide" onClick=${() => setPrev(true)} style="flex:none">Pré-visualizar</button><button class="btn pri grow lg" onClick=${save}>Salvar perfil</button></div>
       </div>
       <aside class="ob-prev"><p class="lbl" style="margin:0 0 10px">Pré-visualização ao vivo</p><${MiniPreview} p=${p} /></aside>
+      ${gcrop && html`<${window.UI.Cropper} src=${gcrop.src} ratio="4/5" outW=${1080} title="Enquadrar foto da galeria" onDone=${doneG} onClose=${closeG} />`}
       ${prev && html`<${Sheet} title="Pré-visualização" onClose=${() => setPrev(false)}><${MiniPreview} p=${p} /></${Sheet}>`}
     </div>`;
   }

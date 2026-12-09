@@ -32,6 +32,7 @@ test('migração aplica', async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000001_core.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000004_app_support.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000005_security_hardening.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261209000006_finance_by_payment_date.sql', import.meta.url), 'utf8'));
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'joao@x.com', '{"full_name":"João Silva"}'), ($2, 'ana@y.com', '{}')`, [U1, U2]);
   assert.equal((await one(`select full_name from profiles where id = $1`, [U1])).full_name, 'João Silva');
 });

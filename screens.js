@@ -370,7 +370,7 @@
       ${ex && html`<button class="btn dan" style="margin-right:auto" onClick=${() => setDel(true)}><${Icon} n="trash-2" s="s" />Excluir</button>`}
       <button class="btn sec" onClick=${onClose}>Cancelar</button><button class="btn pri" onClick=${save}>Salvar</button>`}>
       <div class="stack">
-        <${ImageUpload} label="Foto de referência" value=${f.photo} onChange=${(v) => set('photo', v)} ratio="16/9" max=${1000} />
+        <div style="max-width:260px"><${ImageUpload} label="Foto de referência" value=${f.photo} onChange=${(v) => set('photo', v)} ratio="1/1" max=${900} hint="Quadrada · aparece no catálogo" /></div>
         <${Input} label="Nome" placeholder="Ex.: Degradê navalhado" value=${f.name} onInput=${(v) => set('name', v)} error=${errs.name} maxlength="60" />
         <${Textarea} label="Descrição" placeholder="O que está incluso, técnica, finalização…" value=${f.description} onInput=${(v) => set('description', v)} max=${280} />
         <div class="f2"><${Input} label="Valor (R$)" inputmode="decimal" placeholder="45,00" value=${f.price} onInput=${(v) => set('price', v.replace(/[^\d,.]/g, ''))} error=${errs.price} />

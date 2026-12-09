@@ -142,32 +142,37 @@
   }
 
   /* ---------- Financeiro ---------- */
-  /* realizado = pagamentos registrados de atendimentos concluídos no período
-   * a receber = concluídos sem pagamento registrado
+  /* realizado = dinheiro recebido no período, pela DATA DO PAGAMENTO (o que entrou hoje aparece hoje)
+   * a receber = atendimentos concluídos no período sem pagamento registrado
    * projetado = pendentes/confirmados ainda por vir no período (cancelados nunca contam) */
   function finance(opts) {
     const { appointments, payments, services, from, to, tz = DEFAULT_TZ, now = new Date(), professionalId, serviceId } = opts;
-    const inRange = (a) => { const d = ymdOf(a.start_at, tz); return d >= from && d <= to; };
-    const list = appointments.filter((a) => inRange(a) && (!professionalId || a.professional_id === professionalId) && (!serviceId || a.service_id === serviceId));
-    const payBy = {};
-    for (const p of payments) if (!p.voided) (payBy[p.appointment_id] = payBy[p.appointment_id] || []).push(p);
+    const within = (iso) => { const d = ymdOf(iso, tz); return d >= from && d <= to; };
+    const match = (a) => a && (!professionalId || a.professional_id === professionalId) && (!serviceId || a.service_id === serviceId);
+    const byId = {}; for (const a of appointments) byId[a.id] = a;
     const days = {}; for (let d = from; d <= to; d = addDays(d, 1)) days[d] = { realized: 0, projected: 0 };
-    let realized = 0, projected = 0, receivable = 0, completed = 0, paidCount = 0;
-    const bySvc = {}, byMethod = {};
-    for (const a of list) {
-      const day = ymdOf(a.start_at, tz);
-      if (a.status === 'completed') {
-        completed++;
-        const ps = payBy[a.id] || [];
-        const amt = ps.reduce((s, p) => s + p.amount_cents, 0);
-        if (ps.length) { paidCount++; realized += amt; days[day].realized += amt; for (const p of ps) byMethod[p.method] = (byMethod[p.method] || 0) + p.amount_cents; }
-        else receivable += a.price_cents;
-        const k = a.service_id; bySvc[k] = bySvc[k] || { service_id: k, count: 0, cents: 0 }; bySvc[k].count++; bySvc[k].cents += amt;
-      } else if ((a.status === 'pending' || a.status === 'confirmed') && +new Date(a.start_at) >= +new Date(now)) {
-        projected += a.price_cents; days[day].projected += a.price_cents;
+    let realized = 0, projected = 0, receivable = 0, completed = 0;
+    const bySvc = {}, byMethod = {}, paidAppts = new Set(), hasPay = new Set();
+    const svcRow = (k) => (bySvc[k] = bySvc[k] || { service_id: k, count: 0, cents: 0 });
+    for (const p of payments) {
+      if (p.voided) continue;
+      hasPay.add(p.appointment_id);
+      const a = byId[p.appointment_id];
+      if (!match(a) || a.status === 'cancelled' || !within(p.paid_at)) continue;
+      realized += p.amount_cents; paidAppts.add(a.id);
+      const d = ymdOf(p.paid_at, tz); if (days[d]) days[d].realized += p.amount_cents;
+      byMethod[p.method] = (byMethod[p.method] || 0) + p.amount_cents;
+      svcRow(a.service_id).cents += p.amount_cents;
+    }
+    for (const a of appointments) {
+      if (!match(a) || !within(a.start_at)) continue;
+      if (a.status === 'completed') { completed++; svcRow(a.service_id).count++; if (!hasPay.has(a.id)) receivable += a.price_cents; }
+      else if ((a.status === 'pending' || a.status === 'confirmed') && !hasPay.has(a.id) && +new Date(a.start_at) >= +new Date(now)) {
+        projected += a.price_cents; days[ymdOf(a.start_at, tz)].projected += a.price_cents;
       }
     }
-    const top = Object.values(bySvc).sort((a, b) => b.count - a.count || b.cents - a.cents)
+    const paidCount = paidAppts.size;
+    const top = Object.values(bySvc).filter((x) => x.count || x.cents).sort((a, b) => b.count - a.count || b.cents - a.cents)
       .map((x) => ({ ...x, name: (services.find((s) => s.id === x.service_id) || {}).name || 'Serviço removido' }));
     return {
       realized, projected, receivable, completed, paidCount,
@@ -224,7 +229,12 @@
   }
   const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const fmtBRL = (c) => brl.format((c || 0) / 100).replace(/ /g, ' ');
-  function parseBRL(v) { const s = String(v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.'); const n = Math.round(parseFloat(s) * 100); return isFinite(n) ? n : null; }
+  function parseBRL(v) {
+    let s = String(v).replace(/[^\d,.-]/g, '');
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');      // 1.234,50 / 45,00
+    else if (/\.\d{3}$/.test(s) && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, ''); // 1.234 (milhar)
+    const n = Math.round(parseFloat(s) * 100); return isFinite(n) ? n : null;
+  }
 
   const RESERVED = ['admin', 'api', 'app', 'login', 'entrar', 'b', 'r', 'suporte', 'barberos', 'www', 'novo'];
   function slugify(s) {
