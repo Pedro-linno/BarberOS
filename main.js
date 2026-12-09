@@ -1,0 +1,138 @@
+/* BARBER OS — roteamento, tema, shell e gerenciador de modais */
+(function () {
+  'use strict';
+  const S = window.Store;
+  const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, useStore, publicUrl, fail } = window.UI;
+  const Sc = window.Screens, P = window.PublicUI, { Settings } = window.SettingsUI;
+
+  const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes'];
+  const NAV = [['inicio', 'house', 'Início'], ['agenda', 'calendar', 'Agenda'], ['servicos', 'scissors', 'Serviços'], ['clientes', 'users', 'Clientes'], ['financeiro', 'chart-column', 'Faturamento']];
+  const route = () => decodeURIComponent((location.hash || '').replace(/^#/, ''));
+
+  function useTheme() {
+    const [pref, setPref] = useState(S.prefs().theme || 'dark');
+    useEffect(() => {
+      const apply = () => {
+        const sys = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        const t = pref === 'auto' ? sys : pref;
+        document.body.className = 'th-' + t;
+        const m = document.querySelector('meta[name=theme-color]'); m && m.setAttribute('content', t === 'light' ? '#F5F2EC' : '#101113');
+      };
+      apply();
+      const mq = matchMedia('(prefers-color-scheme: light)'); mq.addEventListener && mq.addEventListener('change', apply);
+      const mo = new MutationObserver(apply); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      return () => { mq.removeEventListener && mq.removeEventListener('change', apply); mo.disconnect(); };
+    }, [pref]);
+    return [pref, (v) => { setPref(v); S.setPrefs({ theme: v }); }];
+  }
+
+  function ShareSheet({ ctx, onClose }) {
+    const url = 'https://' + publicUrl(ctx.profile.slug);
+    const msg = `Agende seu horário comigo pelo link: ${url}`;
+    return html`<${Sheet} title="Compartilhar meu link" onClose=${onClose}>
+      <p class="mut" style="margin:0 0 14px">Mande para clientes, coloque na bio do Instagram e no status do WhatsApp.</p>
+      <div class="kbd" style="display:block;padding:14px;font-size:14px;margin-bottom:14px">${publicUrl(ctx.profile.slug)}</div>
+      <div class="grid g2">
+        <button class="btn pri" onClick=${() => copyText(url)}><${Icon} n="copy" s="s" />Copiar link</button>
+        <a class="btn sec" href=${'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</a>
+        <button class="btn sec" onClick=${() => copyText(msg, 'Mensagem copiada')}><${Icon} n="mail" s="s" />Copiar mensagem</button>
+        <a class="btn sec" href=${'#b-' + ctx.profile.slug} onClick=${onClose}><${Icon} n="eye" s="s" />Abrir página</a>
+      </div>
+      ${!window.BARBEROS_REMOTE && html`<p class="hint" style="margin:14px 0 0">O domínio <span class="kbd">barberos.app</span> é ilustrativo nesta pré-visualização.</p>`}
+    </${Sheet}>`;
+  }
+
+  function Shell({ ctx, page, children, theme }) {
+    const unread = S.rows('notifications', ctx.shop.id).filter((n) => !n.read_at).length;
+    const pr = ctx.profile;
+    return html`<div class="shell" style=${`--acc:${pr.accent || '#C39A70'}`}>
+      <aside class="side" aria-label="Navegação principal">
+        <div class="side-brand"><${Brand} h=${92} /></div>
+        <nav>
+          ${NAV.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><${Icon} n=${i} />${l}</a>`)}
+          <a href="#notificacoes" aria-current=${page === 'notificacoes' ? 'page' : null}><${Icon} n="bell" />Notificações${unread > 0 && html`<span class="cnt badge plain" style="background:var(--acc);color:var(--acc-ink)">${unread}</span>`}</a>
+          <a href="#ajustes" aria-current=${page === 'ajustes' ? 'page' : null}><${Icon} n="settings" />Ajustes</a>
+        </nav>
+        <div class="foot stack-s">
+          <a class="card pad row g8" href=${'#b-' + pr.slug} style="text-decoration:none;padding:12px"><${Avatar} src=${pr.avatar} name=${ctx.mine.display_name} cls="s" /><span class="grow" style="min-width:0"><b class="sm ellip" style="display:block">${ctx.mine.display_name}</b><span class="xs mut ellip" style="display:block">/b/${pr.slug}</span></span><${Icon} n="external-link" s="s" /></a>
+        </div>
+      </aside>
+      <div class="main">
+        ${ctx.shop.demo && html`<div class="demo-flag"><${Icon} n="info" s="s" /><span>${ctx.shop.test ? 'Conta de teste' : 'Demonstração'} com dados fictícios</span><a href="#criar-conta" style="font-weight:600;white-space:nowrap">Criar conta real</a></div>`}
+        <header class="topbar">
+          <a href="#ajustes" aria-label="Ajustes e perfil"><${Avatar} src=${pr.avatar} name=${ctx.mine.display_name} cls="s" /></a>
+          <${Brand} h=${42} />
+          <a class="ibtn" href="#notificacoes" aria-label=${`Notificações${unread ? `, ${unread} não lidas` : ''}`}><${Icon} n="bell" />${unread > 0 && html`<span class="dot"></span>`}</a>
+        </header>
+        <main id="conteudo">${children}</main>
+      </div>
+      <nav class="bnav" aria-label="Navegação">
+        ${NAV.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><${Icon} n=${i} /><span>${l}</span></a>`)}
+      </nav>
+    </div>`;
+  }
+
+  function App() {
+    useStore();
+    const [r, setR] = useState(route());
+    const [theme, setTheme] = useTheme();
+    const [modal, setModal] = useState(null);
+    const [ready, setReady] = useState(false);
+    useEffect(() => { const on = () => { setR(route()); setModal(null); window.scrollTo(0, 0); }; addEventListener('hashchange', on); setReady(true); return () => removeEventListener('hashchange', on); }, []);
+    // toasts de tempo real: nova reserva vinda de outra aba/cliente
+    useEffect(() => {
+      let seen = new Set(S.rows('notifications').map((n) => n.id));
+      return S.subscribe((src) => {
+        const ctx = S.context(); if (!ctx || !ctx.shop) { seen = new Set(S.rows('notifications').map((n) => n.id)); return; }
+        const fresh = S.rows('notifications').filter((n) => !seen.has(n.id) && n.shop_id === ctx.shop.id);
+        fresh.forEach((n) => seen.add(n.id));
+        if (src === 'remote') fresh.slice(-2).forEach((n) => toast(`${n.title}: ${n.body}`));
+      });
+    }, []);
+    if (!ready) return null;
+    const BOOT = html`<div class="boot" aria-busy="true" aria-label="Carregando"><img src="img/logo.webp" width="150" height="135" alt="Barber OS" /><div class="boot-bar"><i></i></div></div>`;
+    const ctx = S.context();
+    const go = (k) => { location.hash = '#' + k; };
+    const open = (name, props) => setModal({ name, props });
+    const close = () => setModal(null);
+
+    // rotas públicas
+    if (r === 'demo') { if (S.mode === 'local') setTimeout(() => S.enterDemo().catch(fail)); return BOOT; }
+    if (r === 'nova-senha') return html`<${P.NewPassword} /><${Toasts} />`;
+    if (r.startsWith('b-')) return html`<${P.PublicProfile} slug=${r.slice(2)} viewer=${ctx} /><${Toasts} />`;
+    if (r === 'reserva') return html`<${P.ManageBooking} /><${Toasts} />`;
+    if (r === 'privacidade') return html`<${P.Privacy} />`;
+    if (S.loading && ['entrar', 'onboarding', ''].includes(r)) return BOOT;
+    if (r === 'entrar') return ctx && ctx.shop ? (setTimeout(() => go('inicio')), null) : html`<${P.Login} /><${Toasts} />`;
+    if (r === 'criar-conta') return html`<${P.Signup} /><${Toasts} />`;
+    if (r === 'recuperar') return html`<${P.Recover} /><${Toasts} />`;
+    if (r === 'onboarding') { if (!ctx) return (setTimeout(() => go('entrar')), null); if (ctx.shop) return (setTimeout(() => go('inicio')), null); return html`<${P.Onboarding} user=${ctx.user} /><${Toasts} />`; }
+    if (r === '' || r === 'landing') { if (r === '' && ctx && ctx.shop) return (setTimeout(() => go('inicio')), null); return html`<${P.Landing} /><${Toasts} />`; }
+    if (!PRIVATE.includes(r)) return html`<${P.NotFound} />`;
+
+    // rotas privadas
+    if (S.loading) return BOOT;
+    if (!ctx) { setTimeout(() => go('entrar')); return null; }
+    if (!ctx.shop) { setTimeout(() => go('onboarding')); return null; }
+    const props = { ctx, open, go };
+    const screen = {
+      inicio: html`<${Sc.Dashboard} ...${props} />`, agenda: html`<${Sc.Agenda} ...${props} />`, servicos: html`<${Sc.Services} ...${props} />`,
+      clientes: html`<${Sc.Clients} ...${props} />`, financeiro: html`<${Sc.Finance} ...${props} />`, notificacoes: html`<${Sc.Notifications} ...${props} />`,
+      ajustes: html`<${Settings} ctx=${ctx} theme=${theme} setTheme=${setTheme} />`
+    }[r];
+    const M = modal && {
+      appt: Sc.ApptSheet, newAppt: Sc.NewApptSheet, block: Sc.BlockSheet, service: Sc.ServiceSheet, client: Sc.ClientSheet, share: ShareSheet
+    }[modal.name];
+    return html`<${Shell} ctx=${ctx} page=${r}>${screen}</${Shell}>
+      ${M && html`<${M} key=${modal.name + JSON.stringify(modal.props)} ctx=${ctx} open=${open} onClose=${close} ...${modal.props} />`}
+      <${Toasts} />`;
+  }
+
+  // PWA: registra o service worker só quando o app está publicado com push configurado (fora de iframes/sandbox).
+  if ('serviceWorker' in navigator && window.UI.CFG.vapidPublicKey && window.top === window.self) {
+    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW não registrado:', e));
+  }
+  window.addEventListener('error', (e) => { console.error(e.error || e.message); });
+  try { const root = document.getElementById('root'); root.innerHTML = ''; preact.render(h(App), root); }
+  catch (e) { console.error(e); document.getElementById('root').innerHTML = '<div class="auth"><div class="auth-box"><h1 class="t2">Não foi possível carregar.</h1><p class="mut">Atualize a página. Se persistir, limpe os dados do site.</p></div></div>'; }
+})();

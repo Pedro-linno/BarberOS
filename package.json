@@ -1,0 +1,22 @@
+{
+  "name": "barberos",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@supabase/supabase-js": "^2.45.4",
+    "htm": "^3.1.1",
+    "lucide-static": "^0.460.0",
+    "preact": "^10.24.3"
+  }
+}

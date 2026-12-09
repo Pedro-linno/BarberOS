@@ -1,0 +1,253 @@
+/* BARBER OS — núcleo de regras de negócio (puro, sem DOM).
+ * Mesmas regras rodam no navegador (modo local) e espelham as funções SQL do Supabase.
+ * Datas: tudo guardado em UTC (ISO). Exibição no fuso da barbearia (padrão America/Sao_Paulo).
+ * Valores monetários: inteiros em centavos (BRL). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DEFAULT_TZ = 'America/Sao_Paulo';
+  const STATUSES = ['pending', 'confirmed', 'completed', 'cancelled', 'no_show'];
+  const STATUS_LABEL = { pending: 'Pendente', confirmed: 'Confirmado', completed: 'Concluído', cancelled: 'Cancelado', no_show: 'Não compareceu' };
+  /* Qualquer status diferente de cancelado ocupa o horário. */
+  const occupies = (s) => s !== 'cancelled';
+
+  /* ---------- Fuso horário ---------- */
+  const dtfCache = {};
+  function dtf(tz) {
+    return dtfCache[tz] || (dtfCache[tz] = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short'
+    }));
+  }
+  const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  function zonedParts(date, tz = DEFAULT_TZ) {
+    const p = {};
+    for (const x of dtf(tz).formatToParts(new Date(date))) p[x.type] = x.value;
+    return { y: +p.year, m: +p.month, d: +p.day, hh: +p.hour % 24, mm: +p.minute, ss: +p.second, wd: WD[p.weekday] };
+  }
+  function tzOffsetMin(date, tz = DEFAULT_TZ) {
+    const z = zonedParts(date, tz);
+    const asUtc = Date.UTC(z.y, z.m - 1, z.d, z.hh, z.mm, z.ss);
+    return Math.round((asUtc - Math.floor(new Date(date).getTime() / 1000) * 1000) / 60000);
+  }
+  /* "2026-12-09" + "14:30" no fuso tz -> Date (UTC) */
+  function zonedToUtc(ymd, hhmm, tz = DEFAULT_TZ) {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const [hh, mm] = hhmm.split(':').map(Number);
+    const guess = Date.UTC(y, m - 1, d, hh, mm);
+    let off = tzOffsetMin(guess, tz);
+    let t = guess - off * 60000;
+    const off2 = tzOffsetMin(t, tz);
+    if (off2 !== off) t = guess - off2 * 60000;
+    return new Date(t);
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  function ymdOf(date, tz = DEFAULT_TZ) { const z = zonedParts(date, tz); return `${z.y}-${pad(z.m)}-${pad(z.d)}`; }
+  function hmOf(date, tz = DEFAULT_TZ) { const z = zonedParts(date, tz); return `${pad(z.hh)}:${pad(z.mm)}`; }
+  function addDays(ymd, n) {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+  }
+  function weekdayOf(ymd) { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
+  const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+  const fromMin = (n) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+
+  /* ---------- Intervalos ---------- */
+  function overlaps(aS, aE, bS, bE) { return +new Date(aS) < +new Date(bE) && +new Date(bS) < +new Date(aE); }
+
+  function hasConflict(appointments, professionalId, start, end, bufferMin = 0, ignoreId = null) {
+    const b = bufferMin * 60000;
+    return appointments.some((a) => a.professional_id === professionalId && a.id !== ignoreId && occupies(a.status) &&
+      overlaps(+new Date(start) - b, +new Date(end) + b, a.start_at, a.end_at));
+  }
+
+  /* Janelas de trabalho de um dia: considera horário semanal, intervalos e exceções (feriado/folga/horário especial). */
+  function workWindows(ymd, schedule) {
+    const ex = (schedule.exceptions || []).find((e) => e.date === ymd);
+    if (ex && ex.type === 'closed') return [];
+    let day = (schedule.hours || [])[weekdayOf(ymd)];
+    if (ex && ex.type === 'custom') day = { enabled: true, start: ex.start, end: ex.end, breaks: day ? day.breaks : [] };
+    if (!day || !day.enabled) return [];
+    let wins = [[toMin(day.start), toMin(day.end)]];
+    for (const br of day.breaks || []) {
+      const bs = toMin(br.start), be = toMin(br.end), next = [];
+      for (const [s, e] of wins) {
+        if (be <= s || bs >= e) { next.push([s, e]); continue; }
+        if (bs > s) next.push([s, bs]);
+        if (be < e) next.push([be, e]);
+      }
+      wins = next;
+    }
+    return wins;
+  }
+
+  /* Horários realmente disponíveis para um serviço de `durationMin` minutos. */
+  function availableSlots(opts) {
+    const { ymd, durationMin, schedule, appointments = [], blocks = [], professionalId, now = new Date(), ignoreId = null } = opts;
+    const tz = schedule.tz || DEFAULT_TZ;
+    const step = schedule.stepMin || 15, buffer = schedule.bufferMin || 0, adv = schedule.minAdvanceMin || 0;
+    const earliest = +new Date(now) + adv * 60000;
+    const out = [];
+    for (const [ws, we] of workWindows(ymd, schedule)) {
+      for (let m = ws; m + durationMin <= we; m += step) {
+        const start = zonedToUtc(ymd, fromMin(m), tz), end = new Date(+start + durationMin * 60000);
+        if (+start < earliest) continue;
+        if (blocks.some((b) => (!b.professional_id || b.professional_id === professionalId) && overlaps(start, end, b.start_at, b.end_at))) continue;
+        if (hasConflict(appointments, professionalId, start, end, buffer, ignoreId)) continue;
+        out.push({ start: start.toISOString(), end: end.toISOString(), label: fromMin(m) });
+      }
+    }
+    return out;
+  }
+
+  function nextAvailable(opts, days = 14) {
+    for (let i = 0; i < days; i++) {
+      const ymd = addDays(opts.ymd, i);
+      const s = availableSlots({ ...opts, ymd });
+      if (s.length) return { ymd, slot: s[0] };
+    }
+    return null;
+  }
+
+  /* ---------- Reserva "atômica" (espelha a RPC book_appointment) ---------- */
+  function validateBooking(db, input, now = new Date()) {
+    const prof = db.professionals.find((p) => p.id === input.professional_id && p.active !== false);
+    if (!prof) return { ok: false, error: 'Profissional indisponível.' };
+    const svc = db.services.find((s) => s.id === input.service_id && s.shop_id === prof.shop_id && s.active);
+    if (!svc) return { ok: false, error: 'Serviço indisponível.' };
+    const schedule = prof.schedule;
+    const ymd = ymdOf(input.start_at, schedule.tz || DEFAULT_TZ);
+    const slots = availableSlots({
+      ymd, durationMin: svc.duration_min, schedule, professionalId: prof.id, now,
+      appointments: db.appointments, blocks: db.blocks, ignoreId: input.ignore_id || null
+    });
+    const iso = new Date(input.start_at).toISOString();
+    if (!slots.some((s) => s.start === iso)) return { ok: false, error: 'conflict', message: 'Esse horário acabou de ser ocupado. Escolha outro.' };
+    return { ok: true, svc, prof, end_at: new Date(+new Date(iso) + svc.duration_min * 60000).toISOString(), start_at: iso };
+  }
+
+  /* ---------- Políticas de cancelamento / reagendamento ---------- */
+  function clientCanChange(appt, policy, action, now = new Date()) {
+    if (!['pending', 'confirmed'].includes(appt.status)) return { ok: false, reason: 'Esse agendamento não pode mais ser alterado.' };
+    const allow = action === 'cancel' ? policy.allowCancel !== false : policy.allowReschedule !== false;
+    if (!allow) return { ok: false, reason: action === 'cancel' ? 'Cancelamento online desativado. Fale com o barbeiro.' : 'Reagendamento online desativado. Fale com o barbeiro.' };
+    const hours = action === 'cancel' ? (policy.cancelMinHours ?? 2) : (policy.rescheduleMinHours ?? 2);
+    const diffH = (+new Date(appt.start_at) - +new Date(now)) / 3600000;
+    if (diffH < hours) return { ok: false, reason: `Alterações só até ${hours}h antes do horário. Fale com o barbeiro pelo WhatsApp.` };
+    return { ok: true };
+  }
+
+  /* ---------- Financeiro ---------- */
+  /* realizado = pagamentos registrados de atendimentos concluídos no período
+   * a receber = concluídos sem pagamento registrado
+   * projetado = pendentes/confirmados ainda por vir no período (cancelados nunca contam) */
+  function finance(opts) {
+    const { appointments, payments, services, from, to, tz = DEFAULT_TZ, now = new Date(), professionalId, serviceId } = opts;
+    const inRange = (a) => { const d = ymdOf(a.start_at, tz); return d >= from && d <= to; };
+    const list = appointments.filter((a) => inRange(a) && (!professionalId || a.professional_id === professionalId) && (!serviceId || a.service_id === serviceId));
+    const payBy = {};
+    for (const p of payments) if (!p.voided) (payBy[p.appointment_id] = payBy[p.appointment_id] || []).push(p);
+    const days = {}; for (let d = from; d <= to; d = addDays(d, 1)) days[d] = { realized: 0, projected: 0 };
+    let realized = 0, projected = 0, receivable = 0, completed = 0, paidCount = 0;
+    const bySvc = {}, byMethod = {};
+    for (const a of list) {
+      const day = ymdOf(a.start_at, tz);
+      if (a.status === 'completed') {
+        completed++;
+        const ps = payBy[a.id] || [];
+        const amt = ps.reduce((s, p) => s + p.amount_cents, 0);
+        if (ps.length) { paidCount++; realized += amt; days[day].realized += amt; for (const p of ps) byMethod[p.method] = (byMethod[p.method] || 0) + p.amount_cents; }
+        else receivable += a.price_cents;
+        const k = a.service_id; bySvc[k] = bySvc[k] || { service_id: k, count: 0, cents: 0 }; bySvc[k].count++; bySvc[k].cents += amt;
+      } else if ((a.status === 'pending' || a.status === 'confirmed') && +new Date(a.start_at) >= +new Date(now)) {
+        projected += a.price_cents; days[day].projected += a.price_cents;
+      }
+    }
+    const top = Object.values(bySvc).sort((a, b) => b.count - a.count || b.cents - a.cents)
+      .map((x) => ({ ...x, name: (services.find((s) => s.id === x.service_id) || {}).name || 'Serviço removido' }));
+    return {
+      realized, projected, receivable, completed, paidCount,
+      avgTicket: paidCount ? Math.round(realized / paidCount) : 0,
+      series: Object.entries(days).map(([d, v]) => ({ date: d, ...v })),
+      topServices: top, byMethod
+    };
+  }
+
+  /* ---------- Isolamento de dados (espelha RLS) ---------- */
+  function shopIdsFor(db, userId) { return db.members.filter((m) => m.user_id === userId).map((m) => m.shop_id); }
+  function scoped(db, userId, table) {
+    const ids = new Set(shopIdsFor(db, userId));
+    return (db[table] || []).filter((r) => ids.has(r.shop_id));
+  }
+  function canWrite(db, userId, shopId) { return shopIdsFor(db, userId).includes(shopId); }
+
+  /* ---------- Notificações: jobs com chave anti-duplicidade ---------- */
+  function reminderJobs(appt) {
+    const s = +new Date(appt.start_at);
+    return [
+      { kind: 'reminder_24h', run_at: new Date(s - 24 * 3600000).toISOString() },
+      { kind: 'reminder_1h', run_at: new Date(s - 3600000).toISOString() },
+      { kind: 'barber_upcoming', run_at: new Date(s - 15 * 60000).toISOString() }
+    ].map((j) => ({ ...j, appointment_id: appt.id, dedupe_key: `${appt.id}:${j.kind}:${appt.start_at}` }));
+  }
+  function enqueue(queue, jobs) {
+    const keys = new Set(queue.map((j) => j.dedupe_key));
+    for (const j of jobs) if (!keys.has(j.dedupe_key)) { queue.push(j); keys.add(j.dedupe_key); }
+    return queue;
+  }
+
+  /* ---------- Formatos BR ---------- */
+  function normalizePhoneBR(v) {
+    let d = String(v || '').replace(/\D/g, '');
+    if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+    if (d.startsWith('0')) d = d.slice(1);
+    if (d.length !== 10 && d.length !== 11) return null;
+    if (d.length === 11 && d[2] !== '9') return null;
+    return '+55' + d;
+  }
+  function formatPhoneBR(e164) {
+    const d = String(e164 || '').replace(/\D/g, '').replace(/^55/, '');
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return e164 || '';
+  }
+  function maskPhoneInput(v) {
+    const d = String(v).replace(/\D/g, '').slice(0, 11);
+    if (d.length <= 2) return d.length ? `(${d}` : '';
+    if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+    if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  }
+  const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const fmtBRL = (c) => brl.format((c || 0) / 100).replace(/ /g, ' ');
+  function parseBRL(v) { const s = String(v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.'); const n = Math.round(parseFloat(s) * 100); return isFinite(n) ? n : null; }
+
+  const RESERVED = ['admin', 'api', 'app', 'login', 'entrar', 'b', 'r', 'suporte', 'barberos', 'www', 'novo'];
+  function slugify(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  }
+  function slugError(slug, taken = []) {
+    if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(slug)) return 'Use de 3 a 40 letras minúsculas, números ou hífen.';
+    if (RESERVED.includes(slug)) return 'Esse endereço é reservado.';
+    if (taken.includes(slug)) return 'Esse link já está em uso.';
+    return null;
+  }
+  function token(bytes = 18) {
+    const a = new Uint8Array(bytes);
+    (typeof crypto !== 'undefined' && crypto.getRandomValues ? crypto : require('crypto').webcrypto).getRandomValues(a);
+    return Array.from(a, (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('');
+  }
+
+  return {
+    DEFAULT_TZ, STATUSES, STATUS_LABEL, occupies,
+    zonedParts, tzOffsetMin, zonedToUtc, ymdOf, hmOf, addDays, weekdayOf, toMin, fromMin, pad,
+    overlaps, hasConflict, workWindows, availableSlots, nextAvailable, validateBooking, clientCanChange,
+    finance, shopIdsFor, scoped, canWrite, reminderJobs, enqueue,
+    normalizePhoneBR, formatPhoneBR, maskPhoneInput, fmtBRL, parseBRL, slugify, slugError, token
+  };
+});

@@ -1,0 +1,249 @@
+/* BARBER OS — componentes reutilizáveis */
+(function () {
+  'use strict';
+  const { h, Fragment } = preact;
+  const { useState, useEffect, useRef, useMemo, useCallback } = preactHooks;
+  const html = htm.bind(h);
+  const C = window.Core;
+
+  /* ---------- helpers de data/hora (fuso da barbearia) ---------- */
+  const WD = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const WDL = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const MON = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const today = (tz) => C.ymdOf(new Date(), tz);
+  const dParts = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return { y, m, d }; };
+  const longDate = (ymd) => { const { m, d } = dParts(ymd); return `${WDL[C.weekdayOf(ymd)]}, ${d} de ${MON[m - 1]}`; };
+  const shortDate = (ymd) => { const { m, d } = dParts(ymd); return `${C.pad(d)}/${C.pad(m)}`; };
+  const relDay = (ymd, tz) => { const t = today(tz); if (ymd === t) return 'Hoje'; if (ymd === C.addDays(t, 1)) return 'Amanhã'; if (ymd === C.addDays(t, -1)) return 'Ontem'; return `${WD[C.weekdayOf(ymd)]}, ${shortDate(ymd)}`; };
+  const greet = (tz) => { const hh = C.zonedParts(new Date(), tz).hh; return hh < 5 ? 'Boa noite' : hh < 12 ? 'Bom dia' : hh < 18 ? 'Boa tarde' : 'Boa noite'; };
+  const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+  const firstName = (n) => String(n || '').split(' ')[0];
+  const minsUntil = (iso) => Math.round((+new Date(iso) - Date.now()) / 60000);
+  const untilLabel = (iso) => { const m = minsUntil(iso); if (m < 1) return 'agora'; if (m < 60) return `em ${m} min`; const hh = Math.floor(m / 60); if (hh < 24) return `em ${hh}h${m % 60 ? C.pad(m % 60) : ''}`; return `em ${Math.round(hh / 24)} d`; };
+  const ago = (iso) => { const m = Math.round((Date.now() - +new Date(iso)) / 60000); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); if (hh < 24) return `há ${hh} h`; return `há ${Math.floor(hh / 24)} d`; };
+  const haptic = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  const waLink = (e164, text) => `https://wa.me/${String(e164 || '').replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}`;
+  const publicUrl = (slug) => (window.BARBEROS_REMOTE ? `${location.host}${location.pathname.replace(/index\.html$/, '')}#b-${slug}` : `barberos.app/b/${slug}`);
+  const CFG = window.BARBEROS_CONFIG || {};
+  /* Push só é oferecido quando a infraestrutura existe de fato: service worker + PushManager + chave VAPID pública configurada. */
+  const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.vapidPublicKey;
+  const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+  /* ---------- Ícone ---------- */
+  function Icon({ n, s, cls = '' }) {
+    return html`<svg class=${'ic ' + (s || '') + ' ' + cls} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: (window.ICONS[n] || '') }}></svg>`;
+  }
+  /* Logo oficial (PNG com fundo transparente, enviado pelo cliente). Versão leve para tamanhos pequenos. */
+  function Logo({ h = 44, alt = 'Barber OS' }) {
+    const w = Math.round(h * 1.11);
+    return html`<img class="logo" src=${h <= 64 ? 'img/logo-sm.webp' : 'img/logo.webp'} width=${w} height=${h} alt=${alt} decoding="async" />`;
+  }
+  function Brand({ href = '#inicio', h = 44 }) {
+    return html`<a class="brand" href=${href} aria-label="Barber OS — início"><${Logo} h=${h} alt="Barber OS" /></a>`;
+  }
+
+  /* ---------- Avatar ---------- */
+  function Avatar({ src, name, cls = '' }) {
+    return src ? html`<img class=${'av ' + cls} src=${src} alt="" loading="lazy" />` : html`<span class=${'av ' + cls} aria-hidden="true">${initials(name)}</span>`;
+  }
+
+  /* ---------- Toasts ---------- */
+  let pushToast = () => {};
+  function Toasts() {
+    const [list, setList] = useState([]);
+    useEffect(() => { pushToast = (msg, kind) => { const id = Math.random(); setList((l) => [...l.slice(-2), { id, msg, kind }]); setTimeout(() => setList((l) => l.filter((x) => x.id !== id)), 3400); }; }, []);
+    return html`<div class="toasts" role="status" aria-live="polite">${list.map((t) => html`<div class=${'toast ' + (t.kind || '')} key=${t.id}><${Icon} n=${t.kind === 'bad' ? 'triangle-alert' : 'circle-check'} s="s" />${t.msg}</div>`)}</div>`;
+  }
+  const toast = (m, k) => pushToast(m, k);
+  const fail = (e) => { console.error(e); toast(e && (e.userMessage || e.message) || 'Algo deu errado. Tente de novo.', 'bad'); haptic(30); };
+
+  async function copyText(text, okMsg = 'Link copiado') {
+    try { await navigator.clipboard.writeText(text); toast(okMsg); haptic(); return true; }
+    catch (e) { toast('Não deu para copiar aqui. Selecione e copie manualmente.', 'bad'); return false; }
+  }
+
+  /* ---------- Modal / Sheet ---------- */
+  function Sheet({ title, onClose, children, wide, footer, label }) {
+    const ref = useRef();
+    useEffect(() => {
+      const prev = document.activeElement;
+      const onKey = (e) => {
+        if (e.key === 'Escape') onClose();
+        if (e.key === 'Tab' && ref.current) {
+          const f = ref.current.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+          if (!f.length) return; const first = f[0], last = f[f.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      };
+      document.addEventListener('keydown', onKey); document.body.style.overflow = 'hidden';
+      setTimeout(() => { const el = ref.current && ref.current.querySelector('[autofocus],input,select,textarea,button.btn'); el && el.focus(); }, 30);
+      return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev && prev.focus && prev.focus(); };
+    }, []);
+    return html`<div class="sheet-bg" onClick=${(e) => e.target === e.currentTarget && onClose()}>
+      <div class=${'sheet ' + (wide ? 'wide' : '')} role="dialog" aria-modal="true" aria-label=${label || title} ref=${ref}>
+        <div class="grab"></div>
+        <div class="sheet-h"><h2 class="t2">${title}</h2><button class="ibtn sm" onClick=${onClose} aria-label="Fechar"><${Icon} n="x" /></button></div>
+        ${children}
+        ${footer && html`<div class="row g8" style="margin-top:22px;justify-content:flex-end;flex-wrap:wrap">${footer}</div>`}
+      </div></div>`;
+  }
+  function Confirm({ title, text, okLabel = 'Confirmar', danger, onOk, onClose }) {
+    const [busy, setBusy] = useState(false);
+    return html`<${Sheet} title=${title} onClose=${onClose} footer=${html`
+      <button class="btn sec" onClick=${onClose}>Voltar</button>
+      <button class=${'btn ' + (danger ? 'dan' : 'pri')} disabled=${busy} onClick=${async () => { setBusy(true); try { await onOk(); onClose(); } catch (e) { fail(e); setBusy(false); } }}>${busy ? html`<span class="spin"></span>` : okLabel}</button>`}>
+      <p class="mut" style="margin:0">${text}</p></${Sheet}>`;
+  }
+
+  /* ---------- Campos ---------- */
+  let fid = 0;
+  function Field({ label, hint, error, children, id }) {
+    return html`<div class="field"><label for=${id}>${label}</label>${children}${error ? html`<span class="err" role="alert">${error}</span>` : hint ? html`<span class="hint">${hint}</span>` : null}</div>`;
+  }
+  function Input({ label, hint, error, value, onInput, type = 'text', ...rest }) {
+    const id = useMemo(() => 'f' + ++fid, []);
+    return html`<${Field} label=${label} hint=${hint} error=${error} id=${id}>
+      <input id=${id} class="inp" type=${type} value=${value ?? ''} aria-invalid=${!!error} onInput=${(e) => onInput(e.target.value)} ...${rest} /></${Field}>`;
+  }
+  function Textarea({ label, hint, value, onInput, max, ...rest }) {
+    const id = useMemo(() => 'f' + ++fid, []);
+    return html`<${Field} label=${label} hint=${max ? `${(value || '').length}/${max}${hint ? ' · ' + hint : ''}` : hint} id=${id}>
+      <textarea id=${id} class="inp" maxlength=${max} value=${value || ''} onInput=${(e) => onInput(e.target.value)} ...${rest}></textarea></${Field}>`;
+  }
+  function Select({ label, hint, value, onChange, options }) {
+    const id = useMemo(() => 'f' + ++fid, []);
+    return html`<${Field} label=${label} hint=${hint} id=${id}>
+      <select id=${id} class="inp" value=${value} onChange=${(e) => onChange(e.target.value)}>${options.map((o) => html`<option value=${o.value} selected=${String(o.value) === String(value)}>${o.label}</option>`)}</select></${Field}>`;
+  }
+  function PhoneInput({ label = 'WhatsApp', value, onInput, error, hint }) {
+    const id = useMemo(() => 'f' + ++fid, []);
+    return html`<${Field} label=${label} error=${error} hint=${hint} id=${id}>
+      <div class="prefix"><span>+55</span><input id=${id} class="inp" inputmode="tel" autocomplete="tel-national" placeholder="(11) 98765-4321" value=${C.maskPhoneInput(value || '')} onInput=${(e) => onInput(C.maskPhoneInput(e.target.value))} aria-invalid=${!!error} /></div></${Field}>`;
+  }
+  function Switch({ checked, onChange, label }) {
+    return html`<label class="sw"><input type="checkbox" role="switch" checked=${checked} aria-label=${label} onChange=${(e) => { haptic(); onChange(e.target.checked); }} /><i></i></label>`;
+  }
+  function Seg({ value, onChange, options, label }) {
+    return html`<div class="seg" role="group" aria-label=${label}>${options.map((o) => html`<button type="button" aria-pressed=${value === o.value} onClick=${() => { haptic(); onChange(o.value); }}>${o.label}</button>`)}</div>`;
+  }
+  function Status({ s }) { return html`<span class=${'badge ' + s}>${C.STATUS_LABEL[s]}</span>`; }
+  function Empty({ icon = 'calendar', title, text, action }) {
+    return html`<div class="empty"><div class="em-ic"><${Icon} n=${icon} s="l" /></div><b>${title}</b>${text && html`<p>${text}</p>`}${action}</div>`;
+  }
+  function Skel({ h: hh = 16, w = '100%', r }) { return html`<div class="skel" style=${`height:${hh}px;width:${w};${r ? 'border-radius:' + r : ''}`}></div>`; }
+
+  /* ---------- Upload de imagem com compressão ---------- */
+  function ImageUpload({ value, onChange, label, ratio = '1/1', max = 1200, round, hint = 'JPG, PNG ou WebP · até 10 MB' }) {
+    const [busy, setBusy] = useState(false);
+    const id = useMemo(() => 'f' + ++fid, []);
+    const pick = async (e) => {
+      const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+      setBusy(true);
+      try { onChange(await window.Store.compressImage(f, { max })); } catch (er) { fail(er); } finally { setBusy(false); }
+    };
+    return html`<div class="field"><span class="flabel">${label}</span>
+      <label class="upl" style=${`aspect-ratio:${ratio};${round ? 'border-radius:50%;width:120px' : ''}`} for=${id}>
+        ${value && html`<img src=${value} alt="" />`}
+        <span class="col g4" style="align-items:center;position:relative;z-index:1;${value ? 'background:rgba(0,0,0,.55);color:#fff;padding:8px 12px;border-radius:10px' : ''}">
+          ${busy ? html`<span class="spin"></span>` : html`<${Icon} n=${value ? 'refresh-cw' : 'upload'} />`}<span class="sm">${busy ? 'Otimizando…' : value ? 'Trocar' : 'Enviar foto'}</span></span>
+        <input id=${id} type="file" accept="image/jpeg,image/png,image/webp" onChange=${pick} aria-label=${label} />
+      </label>
+      ${!round && html`<div class="row between"><span class="hint">${hint}</span>${value && html`<button class="btn ghost sm" type="button" onClick=${() => onChange('')}>Remover</button>`}</div>`}
+    </div>`;
+  }
+
+  /* ---------- Faixa de datas ---------- */
+  function DateStrip({ value, onChange, start, days = 14, tz, disabledFn, markFn }) {
+    const t = today(tz);
+    const ref = useRef();
+    const list = Array.from({ length: days }, (_, i) => C.addDays(start, i));
+    useEffect(() => { const el = ref.current && ref.current.querySelector('[aria-pressed=true]'); el && el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [value]);
+    const onKey = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault(); const i = list.indexOf(value); const n = list[i + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (n && !(disabledFn && disabledFn(n))) onChange(n);
+    };
+    return html`<div class="dstrip" ref=${ref} role="group" aria-label="Escolher data" onKeyDown=${onKey}>
+      ${list.map((d) => { const dis = disabledFn && disabledFn(d); return html`
+        <button type="button" class=${'dbtn ' + (d === t ? 'today' : '')} aria-pressed=${d === value} disabled=${dis} aria-label=${longDate(d)} onClick=${() => { haptic(); onChange(d); }}>
+          <span class="wd">${d === t ? 'hoje' : WD[C.weekdayOf(d)]}</span><span class="dn">${dParts(d).d}</span>${markFn && markFn(d) ? html`<span class="mk"></span>` : html`<span style="height:4px"></span>`}
+        </button>`; })}
+    </div>`;
+  }
+
+  /* ---------- Gráficos (SVG próprio, interativo) ---------- */
+  function useSize(ref) {
+    const [s, setS] = useState({ w: 0, h: 0 });
+    useEffect(() => { if (!ref.current) return; const ro = new ResizeObserver(([e]) => setS({ w: e.contentRect.width, h: e.contentRect.height })); ro.observe(ref.current); return () => ro.disconnect(); }, []);
+    return s;
+  }
+  const niceMax = (v) => { if (v <= 0) return 100; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+  const kfmt = (c) => { const r = c / 100; return r >= 1000 ? `R$ ${(r / 1000).toFixed(r >= 10000 ? 0 : 1).replace('.', ',')} mil` : `R$ ${Math.round(r)}`; };
+
+  function BarChart({ data, label }) {
+    // data: [{ key, label, a (realizado), b (projetado) }]
+    const ref = useRef(); const { w, h: H } = useSize(ref); const [tip, setTip] = useState(null);
+    const pad = { l: w < 520 ? 8 : 56, r: 8, t: 12, b: 28 };
+    const max = niceMax(Math.max(1, ...data.map((d) => d.a + d.b)));
+    const iw = Math.max(0, w - pad.l - pad.r), ih = Math.max(0, H - pad.t - pad.b);
+    const bw = data.length ? Math.max(3, Math.min(34, (iw / data.length) * 0.62)) : 0;
+    const x = (i) => pad.l + (iw / data.length) * (i + 0.5);
+    const y = (v) => pad.t + ih - (v / max) * ih;
+    const every = Math.ceil(data.length / (w < 520 ? 6 : 12));
+    return html`<div class="fig" ref=${ref} role="img" aria-label=${label} onMouseLeave=${() => setTip(null)}>
+      ${w > 0 && html`<svg viewBox=${`0 0 ${w} ${H}`}>
+        ${[0, 0.25, 0.5, 0.75, 1].map((f) => html`<g><line x1=${pad.l} x2=${w - pad.r} y1=${y(max * f)} y2=${y(max * f)} stroke="var(--ln)" />${w >= 520 && html`<text x=${pad.l - 10} y=${y(max * f) + 4} text-anchor="end" font-size="11" fill="var(--mut2)">${kfmt(max * f)}</text>`}</g>`)}
+        ${data.map((d, i) => html`<g>
+          <rect x=${x(i) - bw / 2} y=${y(d.a)} width=${bw} height=${Math.max(0, ih + pad.t - y(d.a))} rx="4" fill="var(--acc)" opacity=${tip && tip.i !== i ? 0.45 : 1} />
+          ${d.b > 0 && html`<rect x=${x(i) - bw / 2 + 0.75} y=${y(d.a + d.b) + 0.75} width=${bw - 1.5} height=${Math.max(0, y(d.a) - y(d.a + d.b) - 1.5)} rx="4" fill="color-mix(in srgb,var(--acc) 16%,transparent)" stroke="var(--acc)" stroke-dasharray="3 3" opacity=${tip && tip.i !== i ? 0.45 : 1} />`}
+          ${i % every === 0 && html`<text x=${x(i)} y=${H - 8} text-anchor="middle" font-size="11" fill="var(--mut2)">${d.label}</text>`}
+          <rect x=${x(i) - iw / data.length / 2} y=${pad.t} width=${iw / data.length} height=${ih} fill="transparent" style="cursor:pointer"
+            onMouseEnter=${() => setTip({ i, d })} onClick=${() => setTip({ i, d })} />
+        </g>`)}
+      </svg>`}
+      ${tip && html`<div class="tip" style=${`left:${Math.min(Math.max(x(tip.i), 70), w - 70)}px;top:${y(tip.d.a + tip.d.b)}px`}><b>${tip.d.full || tip.d.label}</b><br/>Realizado ${C.fmtBRL(tip.d.a)}${tip.d.b ? html`<br/>Previsto ${C.fmtBRL(tip.d.b)}` : ''}</div>`}
+    </div>`;
+  }
+
+  function LineChart({ data, label }) {
+    // data: [{ label, full, v, p (período anterior, opcional) }]
+    const ref = useRef(); const { w, h: H } = useSize(ref); const [ti, setTi] = useState(null);
+    const pad = { l: w < 520 ? 8 : 56, r: 12, t: 14, b: 28 };
+    const max = niceMax(Math.max(1, ...data.map((d) => Math.max(d.v, d.p || 0))));
+    const iw = Math.max(0, w - pad.l - pad.r), ih = Math.max(0, H - pad.t - pad.b);
+    const x = (i) => pad.l + (data.length > 1 ? (iw * i) / (data.length - 1) : iw / 2);
+    const y = (v) => pad.t + ih - (v / max) * ih;
+    const path = (k) => data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join('');
+    const every = Math.ceil(data.length / (w < 520 ? 6 : 12));
+    const hasP = data.some((d) => d.p != null);
+    const move = (e) => { const r = ref.current.getBoundingClientRect(); const px = e.clientX - r.left; let i = Math.round(((px - pad.l) / iw) * (data.length - 1)); i = Math.max(0, Math.min(data.length - 1, i)); setTi(i); };
+    return html`<div class="fig" ref=${ref} role="img" aria-label=${label} onMouseMove=${move} onClick=${move} onMouseLeave=${() => setTi(null)}>
+      ${w > 0 && data.length > 0 && html`<svg viewBox=${`0 0 ${w} ${H}`}>
+        <defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".28"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>
+        ${[0, 0.5, 1].map((f) => html`<g><line x1=${pad.l} x2=${w - pad.r} y1=${y(max * f)} y2=${y(max * f)} stroke="var(--ln)" />${w >= 520 && html`<text x=${pad.l - 10} y=${y(max * f) + 4} text-anchor="end" font-size="11" fill="var(--mut2)">${kfmt(max * f)}</text>`}</g>`)}
+        ${hasP && html`<path d=${path('p')} fill="none" stroke="var(--mut2)" stroke-width="1.5" stroke-dasharray="4 4" />`}
+        <path d=${path('v') + `L${x(data.length - 1)},${pad.t + ih}L${x(0)},${pad.t + ih}Z`} fill="url(#lg)" />
+        <path d=${path('v')} fill="none" stroke="var(--acc)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+        ${data.map((d, i) => i % every === 0 && html`<text x=${x(i)} y=${H - 8} text-anchor="middle" font-size="11" fill="var(--mut2)">${d.label}</text>`)}
+        ${ti != null && html`<g><line x1=${x(ti)} x2=${x(ti)} y1=${pad.t} y2=${pad.t + ih} stroke="var(--ln2)" /><circle cx=${x(ti)} cy=${y(data[ti].v)} r="5" fill="var(--acc)" stroke="var(--bg)" stroke-width="2" /></g>`}
+      </svg>`}
+      ${ti != null && html`<div class="tip" style=${`left:${Math.min(Math.max(x(ti), 80), w - 80)}px;top:${y(data[ti].v)}px`}><b>${data[ti].full}</b><br/>Acumulado ${C.fmtBRL(data[ti].v)}${data[ti].p != null ? html`<br/>Período anterior ${C.fmtBRL(data[ti].p)}` : ''}</div>`}
+    </div>`;
+  }
+
+  /* ---------- hook: re-render em mudanças do Store (tempo real) ---------- */
+  function useStore() {
+    const [, set] = useState(0);
+    useEffect(() => window.Store.subscribe(() => set((x) => x + 1)), []);
+    return window.Store;
+  }
+  function useNow(ms = 30000) { const [n, set] = useState(Date.now()); useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, []); return n; }
+
+  window.UI = {
+    html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
+    WD, WDL, MON, CFG, pushReady, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, dParts,
+    Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
+    ImageUpload, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
+  };
+})();
