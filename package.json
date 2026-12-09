@@ -18,5 +18,8 @@
     "htm": "^3.1.1",
     "lucide-static": "^0.460.0",
     "preact": "^10.24.3"
+  },
+  "devDependencies": {
+    "http_ece": "^1.2.0"
   }
 }

@@ -3,7 +3,7 @@
   'use strict';
   const C = window.Core, S = window.Store;
   const { html, useState, useEffect, useMemo, useRef, Icon, Avatar, Status, Empty, Sheet, Confirm, Input, Textarea, Select, PhoneInput, Switch, Seg, ImageUpload, DateStrip, BarChart, LineChart,
-    useStore, useNow, toast, fail, copyText, copyLink, haptic, today, longDate, shortDate, relDay, greet, firstName, untilLabel, ago, waLink, publicUrl, WD, WDL, MON, dParts } = window.UI;
+    useStore, useNow, toast, fail, copyText, copyLink, Spark, Ring, haptic, today, longDate, shortDate, relDay, greet, firstName, untilLabel, ago, waLink, publicUrl, WD, WDL, MON, dParts } = window.UI;
 
   const byStart = (a, b) => a.start_at.localeCompare(b.start_at);
   const mapBy = (arr) => Object.fromEntries(arr.map((x) => [x.id, x]));
@@ -35,11 +35,21 @@
     const todays = D.appts.filter((a) => C.ymdOf(a.start_at, tz) === t).sort(byStart);
     const live = todays.filter((a) => a.status !== 'cancelled');
     const next = D.appts.filter((a) => ['pending', 'confirmed'].includes(a.status) && +new Date(a.end_at) > Date.now()).sort(byStart)[0];
-    const fin = C.finance({ appointments: D.appts, payments: D.pays, services: D.svcs, from: t, to: t, tz });
-    const served = todays.filter((a) => a.status === 'completed').length;
+    // últimos 7 dias para as tendências
+    const days = Array.from({ length: 7 }, (_, i) => C.addDays(t, i - 6));
+    const fin7 = C.finance({ appointments: D.appts, payments: D.pays, services: D.svcs, from: days[0], to: t, tz });
+    const realizedS = fin7.series.map((d) => d.realized);
+    const countS = days.map((d) => D.appts.filter((a) => a.status !== 'cancelled' && C.ymdOf(a.start_at, tz) === d).length);
+    const doneS = days.map((d) => D.appts.filter((a) => a.status === 'completed' && C.ymdOf(a.start_at, tz) === d).length);
+    const delta = (arr) => { const a = arr[6], b = arr[5]; if (!b) return null; return Math.round(((a - b) / b) * 100); };
+    const fin = { realized: realizedS[6], projected: C.finance({ appointments: D.appts, payments: D.pays, services: D.svcs, from: t, to: t, tz }).projected };
+    const served = doneS[6];
     const free = freeCount(me, t, D.svcs, D.appts, D.blocks);
     const wins = C.workWindows(t, me.schedule); const z = C.zonedParts(new Date(), tz); const nowMin = z.hh * 60 + z.mm;
     const open_ = wins.some(([s, e]) => nowMin >= s && nowMin < e);
+    const workMin = wins.reduce((m, [s, e]) => m + (e - s), 0);
+    const bookedMin = live.filter((a) => a.professional_id === me.id).reduce((m, a) => m + (+new Date(a.end_at) - +new Date(a.start_at)) / 60000, 0);
+    const occ = workMin ? Math.min(1, bookedMin / workMin) : 0;
     const slug = ctx.profile.slug;
     const steps = [
       { done: D.svcs.length > 0, label: 'Cadastre seu primeiro serviço', act: () => open('service', {}) },
@@ -47,37 +57,44 @@
       { done: D.appts.length > 0, label: 'Compartilhe seu link e receba a primeira reserva', act: () => copyLink(slug) }
     ];
     const setup = steps.some((s) => !s.done);
+    const Delta = ({ v }) => (v == null ? html`<span class="delta">7 dias</span>` : html`<span class=${'delta ' + (v >= 0 ? 'up' : 'down')}>${v >= 0 ? '↑' : '↓'} ${Math.abs(v)}%</span>`);
+    const nc = next && (cli[next.client_id] || {}), ns = next && (svc[next.service_id] || {});
+    const started = next && +new Date(next.start_at) <= Date.now();
+    const mins = next ? Math.max(0, Math.round((+new Date(next.start_at) - Date.now()) / 60000)) : 0;
 
     return html`<div class="page fadein">
       <div class="ph">
-        <div><h1 class="t1">${greet(tz)}, ${firstName(me.display_name)}.</h1><p class="mut">${longDate(t)[0].toUpperCase() + longDate(t).slice(1)} · ${live.length ? `${live.length} ${live.length === 1 ? 'atendimento' : 'atendimentos'} hoje` : 'agenda livre hoje'}</p></div>
-        <span class="pill">${open_ ? html`<i class="live"></i>Agenda aberta` : html`<i class="off"></i>Fora do expediente`}</span>
+        <div><h1 class="t1">${greet(tz)}, ${firstName(me.display_name)}.</h1><p class="mut" style="margin-top:6px">${longDate(t)[0].toUpperCase() + longDate(t).slice(1)} · ${live.length ? `${live.length} ${live.length === 1 ? 'atendimento' : 'atendimentos'} hoje` : 'agenda livre hoje'}</p></div>
+        <div class="row g8 wrap"><span class="pill">${open_ ? html`<i class="live"></i>Agenda aberta` : html`<i class="off"></i>Fora do expediente`}</span>
+          <button class="btn pri" onClick=${() => open('newAppt', {})}><${Icon} n="plus" s="s" />Novo agendamento</button></div>
       </div>
 
-      ${setup && html`<div class="card pad" style="margin-bottom:16px">
+      ${setup && html`<div class="card pad" style="margin-bottom:18px">
         <div class="row between"><h2 class="t3">Primeiros passos</h2><span class="xs mut">${steps.filter((s) => s.done).length}/3</span></div>
+        <div class="meter"><i style=${`width:${(steps.filter((s) => s.done).length / 3) * 100}%`}></i></div>
         <div class="col g8" style="margin-top:12px">${steps.map((s) => html`<button class="li" style="padding:10px 0;border:0" onClick=${s.act} disabled=${s.done}>
-          <span class=${'av s'} style=${s.done ? 'background:var(--acc);color:var(--acc-ink)' : ''}><${Icon} n=${s.done ? 'check' : 'arrow-right'} s="s" /></span>
+          <span class="av s" style=${s.done ? 'background:var(--acc);color:var(--acc-ink)' : ''}><${Icon} n=${s.done ? 'check' : 'arrow-right'} s="s" /></span>
           <span class="main-t"><b style=${'white-space:normal;' + (s.done ? 'text-decoration:line-through;color:var(--mut)' : '')}>${s.label}</b></span></button>`)}</div></div>`}
 
       <div class="grid dash">
         <div class="stack">
-          ${next ? html`<button class="card next link" style="width:100%;text-align:left;color:inherit" onClick=${() => open('appt', { id: next.id })}>
-            <div class="row between"><span class="row g8"><${Icon} n="calendar-clock" cls="acc" /><b class="t3">Próximo atendimento</b></span><span class="cd">${+new Date(next.start_at) <= Date.now() ? 'em andamento' : untilLabel(next.start_at)}</span></div>
-            <div class="row" style="margin-top:14px">
-              ${svc[next.service_id] && svc[next.service_id].photo ? html`<img class="ph-img" src=${svc[next.service_id].photo} alt="" style="object-fit:cover" />` : html`<${Avatar} name=${(cli[next.client_id] || {}).name} cls="l sq" />`}
-              <div class="grow"><div class="t2">${(cli[next.client_id] || {}).name}</div>
-                <div class="mut">${(svc[next.service_id] || {}).name} · <span class="num">${relDay(C.ymdOf(next.start_at, tz), tz)}, ${hm(next.start_at, tz)}</span></div></div>
-              <${Icon} n="chevron-right" /></div></button>`
+          ${next ? html`<button class="ticket" onClick=${() => open('appt', { id: next.id })} aria-label=${`Próximo atendimento: ${nc.name}, ${ns.name}, ${hm(next.start_at, tz)}`}>
+            <div class="tk-stub"><span class="tk-lbl">${started ? 'Agora' : 'Próximo'}</span><span class="tk-time">${hm(next.start_at, tz)}</span><span class="tk-day">${relDay(C.ymdOf(next.start_at, tz), tz)}</span></div>
+            <div class="tk-body">
+              <div class="row">${ns.photo ? html`<img class="tk-photo" src=${ns.photo} alt="" />` : html`<${Avatar} name=${nc.name} cls="l sq" />`}
+                <div class="grow" style="min-width:0"><div class="t2 ellip">${nc.name}</div><div class="mut sm ellip">${ns.name} · ${ns.duration_min} min · <span class="num">${C.fmtBRL(next.price_cents)}</span></div></div></div>
+              <div class="tk-foot"><span class="tk-cd"><${Ring} pct=${started ? 1 : 1 - Math.min(1, mins / 120)} size=${22} stroke=${3} label="Contagem" />${started ? 'em andamento' : untilLabel(next.start_at)}</span>
+                <span class="row g4 sm mut">Abrir<${Icon} n="chevron-right" s="s" /></span></div>
+            </div></button>`
           : html`<div class="card"><${Empty} icon="calendar-check" title="Nenhum atendimento por vir" text="Compartilhe seu link para os clientes reservarem direto na sua agenda." action=${html`<button class="btn pri" onClick=${() => copyLink(slug)}><${Icon} n="link" s="s" />Copiar meu link</button>`} /></div>`}
 
-          <div><div class="row between" style="margin-bottom:10px"><h2 class="t3">Resumo do dia</h2><span class="sm mut">${WD[C.weekdayOf(t)]}, ${shortDate(t)}</span></div>
-          <div class="grid g2 g4c">
-            <div class="card kpi"><${Icon} n="calendar" /><span class="v num">${live.length}</span><span class="d">Agendamentos</span></div>
-            <div class="card kpi"><${Icon} n="wallet" /><span class="v num">${C.fmtBRL(fin.realized)}</span><span class="d">Recebido${fin.projected ? html` · <span class="acc">+${C.fmtBRL(fin.projected)} previsto</span>` : ''}</span></div>
-            <div class="card kpi"><${Icon} n="hourglass" /><span class="v num">${free == null ? '—' : free}</span><span class="d">${free == null ? 'Cadastre serviços' : 'Horários livres'}</span></div>
-            <div class="card kpi"><${Icon} n="users" /><span class="v num">${served}</span><span class="d">Clientes atendidos</span></div>
-          </div></div>
+          <div class="grid g2 kpis">
+            <div class="card kpi"><div class="kh"><span class="lbl">Agendamentos</span><${Delta} v=${delta(countS)} /></div><span class="v num">${live.length}</span><${Spark} values=${countS} label="Agendamentos nos últimos 7 dias" /></div>
+            <div class="card kpi"><div class="kh"><span class="lbl">Recebido</span><${Delta} v=${delta(realizedS)} /></div><span class="v num">${C.fmtBRL(fin.realized)}</span><${Spark} values=${realizedS} label="Recebido nos últimos 7 dias" />${fin.projected > 0 && html`<span class="xs acc">+${C.fmtBRL(fin.projected)} previsto</span>`}</div>
+            <div class="card kpi"><div class="kh"><span class="lbl">Ocupação</span><${Ring} pct=${occ} size=${30} stroke=${4} label=${`Ocupação ${Math.round(occ * 100)}%`} /></div><span class="v num">${Math.round(occ * 100)}%</span>
+              <span class="d">${free == null ? 'Cadastre serviços' : `${free} ${free === 1 ? 'horário livre' : 'horários livres'}`}</span><div class="meter"><i style=${`width:${occ * 100}%`}></i></div></div>
+            <div class="card kpi"><div class="kh"><span class="lbl">Atendidos</span><${Delta} v=${delta(doneS)} /></div><span class="v num">${served}</span><${Spark} values=${doneS} label="Clientes atendidos nos últimos 7 dias" /></div>
+          </div>
 
           <div class="card">
             <div class="card-h"><h2 class="t3">Agenda de hoje</h2><a class="btn ghost sm" href="#agenda">Ver agenda<${Icon} n="chevron-right" s="s" /></a></div>
@@ -91,17 +108,17 @@
 
         <div class="stack">
           <div><h2 class="t3" style="margin-bottom:10px">Ações rápidas</h2>
-          <div class="grid g2">
-            ${[['calendar-plus', 'Novo agendamento', () => open('newAppt', {})], ['share-2', 'Compartilhar meu link', () => open('share', {})], ['ban', 'Bloquear horário', () => open('block', {})], ['scissors', 'Cadastrar serviço', () => open('service', {})]]
-              .map(([i, l, f]) => html`<button class="card link pad col g8" style="text-align:left;color:inherit;min-height:96px" onClick=${f}><span class="av s sq" style="background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)"><${Icon} n=${i} s="s" /></span><b class="sm">${l}</b></button>`)}
-          </div></div>
-          <div class="card pad">
-            <div class="row g8"><${Icon} n="link" cls="acc" /><b class="t3">Seu link de agendamento</b></div>
-            <p class="mut sm" style="margin:8px 0 14px">Clientes abrem, escolhem o corte e reservam sem instalar nada.</p>
-            <div class="row g8"><span class="kbd grow ellip" style="padding:10px 12px">${publicUrl(slug)}</span>
+            <div class="qa">${[['calendar-plus', 'Novo agendamento', () => open('newAppt', {})], ['share-2', 'Compartilhar link', () => open('share', {})], ['ban', 'Bloquear horário', () => open('block', {})], ['scissors', 'Novo serviço', () => open('service', {})]]
+              .map(([i, l, f]) => html`<button onClick=${f}><span class="qi"><${Icon} n=${i} s="s" /></span>${l}</button>`)}</div></div>
+          <div class="bizcard">
+            <div class="row g8"><${Avatar} src=${ctx.profile.avatar} name=${me.display_name} /><div style="min-width:0"><b class="ellip" style="display:block">${me.display_name}</b><span class="xs mut">${ctx.shop.name}</span></div></div>
+            <p class="mut sm" style="margin:14px 0 12px;max-width:30ch">Seu link de agendamento. O cliente escolhe o corte e reserva sem instalar nada.</p>
+            <div class="row g8"><span class="kbd grow ellip" style="padding:10px 12px;background:var(--bg2)">${publicUrl(slug)}</span>
               <button class="ibtn" aria-label="Copiar link" onClick=${() => copyLink(slug)}><${Icon} n="copy" /></button></div>
-            <a class="btn sec block" style="margin-top:12px" href=${'#b-' + slug}><${Icon} n="eye" s="s" />Ver minha página</a>
+            <div class="row g8" style="margin-top:12px"><a class="btn sec sm grow" href=${'#b-' + slug}><${Icon} n="eye" s="s" />Ver página</a><button class="btn sec sm grow" onClick=${() => open('share', {})}><${Icon} n="share-2" s="s" />Compartilhar</button></div>
           </div>
+          ${D.notes.filter((n) => !n.read_at).length > 0 && html`<a class="card pad row g8 link" href="#notificacoes" style="text-decoration:none"><span class="qi" style="width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc)"><${Icon} n="bell-ring" s="s" /></span>
+            <span class="grow"><b class="sm">${D.notes.filter((n) => !n.read_at).length === 1 ? '1 notificação nova' : `${D.notes.filter((n) => !n.read_at).length} notificações novas`}</b><span class="xs mut" style="display:block">${(D.notes.filter((n) => !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || {}).body}</span></span><${Icon} n="chevron-right" s="s" /></a>`}
         </div>
       </div>
     </div>`;
@@ -175,14 +192,14 @@
     return html`<div class="tl">${items.map((it) => {
       if (it.k === 'now') return html`<div class="tl-now" key="now"><span class="num">${C.fromMin(it.m)}</span> agora</div>`;
       if (it.k === 'a') { const a = it.a, c = cli[a.client_id] || {}, s = svc[a.service_id] || {};
-        return html`<div class="tl-row" key=${a.id}><span class="tl-time">${hm(a.start_at, tz)}</span>
+        return html`<div class=${'tl-row s-' + a.status} key=${a.id}><span class="tl-time">${hm(a.start_at, tz)}</span>
           <button class=${'tl-card ' + a.status} onClick=${() => open('appt', { id: a.id })}>
             <${Avatar} name=${c.name} /><span class="grow" style="min-width:0"><b class="ellip" style="display:block">${c.name}</b><span class="sm mut ellip" style="display:block">${s.name} · ${hm(a.start_at, tz)}–${hm(a.end_at, tz)}</span></span>
             <span class="col" style="align-items:flex-end;gap:4px"><span class="num sm" style="font-weight:600">${C.fmtBRL(a.price_cents)}</span><${Status} s=${a.status} /></span></button></div>`; }
-      if (it.k === 'b') return html`<div class="tl-row" key=${it.b.id}><span class="tl-time">${C.ymdOf(it.b.start_at, tz) < date ? '00:00' : hm(it.b.start_at, tz)}</span>
+      if (it.k === 'b') return html`<div class="tl-row block" key=${it.b.id}><span class="tl-time">${C.ymdOf(it.b.start_at, tz) < date ? '00:00' : hm(it.b.start_at, tz)}</span>
         <div class="tl-block"><span class="row g8"><${Icon} n="ban" s="s" />${it.b.reason || 'Horário bloqueado'} · até ${C.ymdOf(it.b.end_at, tz) > date ? 'fim do dia' : hm(it.b.end_at, tz)}</span>
         <button class="btn ghost sm" onClick=${() => { try { S.remove('blocks', it.b.id); toast('Bloqueio removido'); } catch (e) { fail(e); } }}>Liberar</button></div></div>`;
-      return html`<div class="tl-row" key=${'f' + it.m}><span class="tl-time">${C.fromMin(it.m)}</span>
+      return html`<div class="tl-row free" key=${'f' + it.m}><span class="tl-time">${C.fromMin(it.m)}</span>
         <button class="tl-free" onClick=${() => open('newAppt', { date, time: C.fromMin(it.m), pid: prof.id })}><span>Livre até <span class="num">${C.fromMin(it.e)}</span></span><span class="row g4 sm"><${Icon} n="plus" s="s" />Agendar</span></button></div>`;
     })}</div>`;
   }
@@ -270,9 +287,11 @@
     const [f, setF] = useState({ pid: pid || ctx.mine.id, sid: (actives[0] || {}).id || '', date: date || today(tz), slot: null, outside: false, time: time || '', clientId: '', name: '', phone: '', q: '' });
     const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
     const prof = ctx.pros.find((p) => p.id === f.pid) || ctx.mine; const svc = actives.find((s) => s.id === f.sid);
-    const slots = svc ? C.availableSlots({ ymd: f.date, durationMin: svc.duration_min, schedule: prof.schedule, appointments: D.appts, blocks: D.blocks, professionalId: prof.id, now: new Date() }) : [];
+    // o barbeiro pode encaixar sem a antecedência mínima exigida dos clientes
+    const slots = svc ? C.availableSlots({ ymd: f.date, durationMin: svc.duration_min, schedule: { ...prof.schedule, minAdvanceMin: 0 }, appointments: D.appts, blocks: D.blocks, professionalId: prof.id, now: new Date() }) : [];
     useEffect(() => { if (time && !f.slot) { const s = slots.find((x) => x.label === time); if (s) set('slot', s.start); else setF((o) => ({ ...o, outside: true })); } }, []);
-    const matches = f.q.length > 1 ? D.clients.filter((c) => !c.anonymized && (c.name.toLowerCase().includes(f.q.toLowerCase()) || c.phone.includes(f.q.replace(/\D/g, '')))).slice(0, 5) : [];
+    const qDigits = f.q.replace(/\D/g, '');
+    const matches = f.q.length > 1 ? D.clients.filter((c) => !c.anonymized && (c.name.toLowerCase().includes(f.q.toLowerCase()) || (qDigits.length >= 3 && c.phone.includes(qDigits)))).slice(0, 5) : [];
     const chosen = D.clients.find((c) => c.id === f.clientId);
     const [busy, setBusy] = useState(false);
     const submit = async () => {
@@ -397,7 +416,7 @@
     const D = useShopData(ctx); const tz = ctx.shop.timezone;
     const [q, setQ] = useState(''); const [fav, setFav] = useState(false); const [sort, setSort] = useState('recent');
     const st = clientStats(D);
-    let list = D.clients.filter((c) => !c.anonymized && (!fav || c.favorite) && (!q || c.name.toLowerCase().includes(q.toLowerCase()) || c.phone.includes(q.replace(/\D/g, '')) && q.replace(/\D/g, '')));
+    let list = D.clients.filter((c) => !c.anonymized && (!fav || c.favorite) && (!q || c.name.toLowerCase().includes(q.toLowerCase()) || (q.replace(/\D/g, '').length >= 3 && c.phone.includes(q.replace(/\D/g, '')))));
     list = list.sort((a, b) => sort === 'spent' ? (st[b.id] || {}).spent - (st[a.id] || {}).spent : sort === 'name' ? a.name.localeCompare(b.name) : String((st[b.id] || {}).last || b.created_at).localeCompare(String((st[a.id] || {}).last || a.created_at)));
     return html`<div class="page fadein">
       <div class="ph"><div><h1 class="t1">Clientes</h1><p class="mut">${D.clients.filter((c) => !c.anonymized).length} clientes · histórico e observações só para sua equipe.</p></div></div>
@@ -458,7 +477,7 @@
     const appById = mapBy(D.appts);
     const hasData = D.appts.length > 0;
     return html`<div class="page fadein">
-      <div class="ph"><div><h1 class="t1">Faturamento</h1><p class="mut">Realizado = pagamentos registrados. Previsto = reservas futuras. Cancelados não contam.</p></div></div>
+      <div class="ph"><div><h1 class="t1">Faturamento</h1><p class="mut">Realizado entra no dia em que você recebe. Previsto = reservas futuras ainda não pagas. Cancelados não contam.</p></div></div>
       <div class="row wrap g8" style="margin-bottom:12px">
         <${Seg} label="Período" value=${per} onChange=${setPer} options=${[{ value: 'today', label: 'Hoje' }, { value: '7d', label: '7 dias' }, { value: '30d', label: '30 dias' }, { value: 'month', label: 'Mês' }, { value: 'custom', label: 'Período' }]} />
         ${ctx.pros.length > 1 && html`<select class="inp" style="width:auto;min-height:40px" value=${pid} onChange=${(e) => setPid(e.target.value)} aria-label="Profissional"><option value="">Todos os profissionais</option>${ctx.pros.map((p) => html`<option value=${p.id}>${p.display_name}</option>`)}</select>`}
@@ -500,10 +519,26 @@
     const jobs = S.rows('jobs', ctx.shop.id).filter((j) => j.status === 'pending' && +new Date(j.run_at) > Date.now()).sort((a, b) => a.run_at.localeCompare(b.run_at)).slice(0, 6);
     const unread = list.filter((n) => !n.read_at).length;
     const icon = { new_booking: 'calendar-plus', cancelled: 'calendar-x', rescheduled: 'calendar-clock', upcoming: 'bell-ring', system: 'info' };
-    const sup = { sw: 'serviceWorker' in navigator, push: 'PushManager' in window, notif: 'Notification' in window };
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches;
-    const [perm, setPerm] = useState(sup.notif ? Notification.permission : 'unsupported');
-    const askPerm = async () => { try { const r = await Notification.requestPermission(); setPerm(r); toast(r === 'granted' ? 'Permissão concedida neste aparelho' : 'Permissão não concedida', r === 'granted' ? '' : 'bad'); } catch (e) { toast('Este ambiente bloqueia o pedido de permissão.', 'bad'); } };
+    const U = window.UI;
+    const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'unsupported');
+    const [sub, setSub] = useState(undefined); const [pbusy, setPbusy] = useState(false);
+    useEffect(() => { U.currentPush().then(setSub); }, []);
+    const activate = async () => {
+      setPbusy(true);
+      try {
+        const r = await Notification.requestPermission(); setPerm(r);
+        if (r !== 'granted') { toast('Permissão não concedida neste aparelho', 'bad'); return; }
+        const s = await U.subscribePush(); await S.savePushSub(s); setSub(s.endpoint);
+        await S.requestTestPush(); toast('Alertas ativados. Enviamos um teste para este aparelho.');
+      } catch (e) { fail(e.message ? e : new Error('Não foi possível ativar neste navegador.')); } finally { setPbusy(false); }
+    };
+    const test = async () => { setPbusy(true); try { await S.requestTestPush(); toast('Teste enviado. Deve chegar em alguns segundos.'); } catch (e) { fail(e); } finally { setPbusy(false); } };
+    const off = async () => {
+      setPbusy(true);
+      try { const reg = await navigator.serviceWorker.getRegistration(); const sb = reg && (await reg.pushManager.getSubscription()); if (sb) { await S.removePushSub(sb.endpoint); await sb.unsubscribe(); } setSub(null); toast('Alertas desativados neste aparelho.'); }
+      catch (e) { fail(e); } finally { setPbusy(false); }
+    };
+    const pushState = !U.pushSupported() ? 'unsupported' : U.isPreview() || !window.BARBEROS_REMOTE ? 'preview' : U.isIOS() && !U.isStandalone() ? 'ios' : !U.pushReady() ? 'loading' : perm === 'denied' ? 'denied' : sub ? 'on' : 'off';
     const jl = { reminder_24h: 'Lembrete 24h ao cliente', reminder_1h: 'Lembrete 1h ao cliente', barber_upcoming: 'Aviso de próximo atendimento' };
     return html`<div class="page fadein">
       <div class="ph"><div><h1 class="t1">Notificações</h1><p class="mut">${unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo em dia.'}</p></div>
@@ -518,15 +553,17 @@
           <div class="card pad stack-s">
             <div class="row g8"><${Icon} n="smartphone" cls="acc" /><b class="t3">Alertas no celular</b></div>
             <p class="mut sm" style="margin:0">Receba um aviso quando alguém reservar, cancelar ou reagendar, e 15 min antes de cada atendimento.</p>
-            ${!sup.sw || !sup.push ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Este navegador não suporta Web Push.</b> A central de notificações continua funcionando.</span></div>`
-              : !window.UI.pushReady() ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Ainda não configurado.</b> O envio de push precisa do app publicado no seu domínio (HTTPS), do service worker e das chaves VAPID no servidor. Toda a infraestrutura já está no projeto; falta só configurar.</span></div>`
-              : ios && !standalone ? html`<div class="callout"><${Icon} n="info" s="s" /><span>No iPhone, primeiro toque em Compartilhar › <b>Adicionar à Tela de Início</b> (iOS 16.4+) e abra o Barber OS por lá.</span></div>`
-              : perm === 'granted' ? html`<div class="callout"><${Icon} n="circle-check" s="s" /><span>Permissão concedida. O envio começa assim que as chaves VAPID estiverem configuradas no servidor.</span></div>`
-              : perm === 'denied' ? html`<div class="callout"><${Icon} n="triangle-alert" s="s" /><span>Você bloqueou notificações. Libere nas configurações do navegador.</span></div>`
-              : html`<button class="btn pri" onClick=${askPerm}><${Icon} n="bell-ring" s="s" />Ativar alertas neste aparelho</button>`}
+            ${pushState === 'unsupported' ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Este navegador não suporta Web Push.</b> A central de notificações continua funcionando.</span></div>`
+              : pushState === 'preview' ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Push ativo no servidor.</b> Abra o Barber OS pelo endereço publicado (HTTPS) para ativar os alertas neste aparelho. Esta prévia não recebe push.</span></div>`
+              : pushState === 'ios' ? html`<div class="callout"><${Icon} n="info" s="s" /><span>No iPhone, toque em Compartilhar › <b>Adicionar à Tela de Início</b> (iOS 16.4+) e abra o Barber OS por lá para ativar.</span></div>`
+              : pushState === 'loading' ? html`<div class="callout"><${Icon} n="hourglass" s="s" /><span>Preparando o envio no servidor… tente de novo em 1 minuto.</span></div>`
+              : pushState === 'denied' ? html`<div class="callout"><${Icon} n="triangle-alert" s="s" /><span>Você bloqueou notificações para este site. Libere nas configurações do navegador e volte aqui.</span></div>`
+              : pushState === 'on' ? html`<div class="callout ok"><${Icon} n="circle-check" s="s" /><span><b>Ativo neste aparelho.</b> Você recebe novas reservas, cancelamentos, reagendamentos e o aviso antes de cada atendimento.</span></div>
+                  <div class="row g8 wrap"><button class="btn sec" disabled=${pbusy} onClick=${test}><${Icon} n="bell-ring" s="s" />Enviar teste</button><button class="btn ghost" disabled=${pbusy} onClick=${off}>Desativar</button></div>`
+              : html`<button class="btn pri" disabled=${pbusy} onClick=${activate}><${Icon} n="bell-ring" s="s" />${pbusy ? 'Ativando…' : 'Ativar alertas neste aparelho'}</button>`}
             <p class="hint" style="margin:0">A central acima funciona sempre, com ou sem push.</p>
           </div>
-          <div class="card"><div class="card-h"><h2 class="t3">Fila de envios</h2><span class="badge plain">aguardando push</span></div>
+          <div class="card"><div class="card-h"><h2 class="t3">Fila de envios</h2><span class="badge plain">próximos envios</span></div>
             <div class="list" style="margin-top:6px">${jobs.length ? jobs.map((j) => html`<div class="li" style="cursor:default"><span class="main-t"><b>${jl[j.kind] || j.kind}</b><span class="num">${relDay(C.ymdOf(j.run_at, tz), tz)}, ${C.hmOf(j.run_at, tz)}</span></span></div>`) : html`<p class="mut sm pad" style="margin:0">Nenhum envio agendado.</p>`}</div>
             <p class="hint" style="padding:0 18px 16px;margin:0">Cada envio tem chave única: reagendar troca o lembrete, nunca duplica.</p></div>
         </div>

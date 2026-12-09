@@ -8,11 +8,11 @@ App web instalável (PWA) de agendamento para barbeiros e barbearias: painel, ag
 |---|---|
 | Interface completa (landing, login/cadastro, onboarding, painel, agenda dia/semana/mês, serviços, clientes, financeiro, notificações, ajustes, perfil público, fluxo do cliente, comprovante, gerenciar reserva, privacidade, 404) | Pronta, funcionando |
 | Regras de negócio (`core.js`): slots por duração, intervalos, folgas, feriados, antecedência, buffer, conflito, políticas, faturamento | Pronta, com 13 testes |
-| Banco Supabase (`supabase/migrations`): tabelas, índices, constraints, RLS, `EXCLUDE` contra sobreposição, RPCs de reserva/cancelamento/reagendamento, finanças, fila de notificações | Pronto, 9 testes rodando em Postgres real (PGlite) |
+| Banco Supabase (`supabase/migrations`, 8 migrações aplicadas no projeto BarberOS em São Paulo): tabelas, índices, constraints, RLS, `EXCLUDE` contra sobreposição, RPCs de reserva/cancelamento/reagendamento, finanças, fila de notificações | Pronto, 9 testes rodando em Postgres real (PGlite) |
 | Persistência hoje | **Modo local** (`store.js` → localStorage + BroadcastChannel entre abas). Funciona só neste navegador. |
 | Conectar a UI ao Supabase | **Pendente**: escrever `SupabaseAdapter` com a mesma interface do `Store` (cada método já tem a chamada equivalente comentada) |
 | Recuperação de senha por e-mail | **Pendente**: depende do Supabase Auth. A tela avisa que não enviou nada; não simula sucesso. |
-| Web Push | Infra pronta (`sw.js`, `manifest.webmanifest`, Edge Function `send-notifications`, `pg_cron`). **Pendente**: chaves VAPID + publicar em domínio HTTPS. Sem isso a UI mostra "Ainda não configurado". |
+| Web Push | **Ativo no servidor.** Edge Function `send-notifications` (v2) + `pg_cron` a cada minuto + disparo imediato por trigger; chaves VAPID geradas no próprio servidor. No aparelho, funciona no site publicado (HTTPS). |
 | Upload | Compressão e validação no navegador (WebP, máx. 10 MB). **Pendente**: trocar data URL pelo upload no bucket `media/<shop_id>/...` |
 | Convite de profissional com conta própria | **Pendente** (Supabase Auth `inviteUserByEmail`). Hoje o dono gerencia a agenda dos profissionais. |
 | Anti-abuso na reserva pública | **Recomendado** antes de produção: Cloudflare Turnstile/hCaptcha + rate limit na RPC `book_appointment`. |
@@ -31,6 +31,9 @@ npx serve .            # ou: python3 -m http.server
 "Explorar demonstração" cria uma conta marcada como demonstração, com dados fictícios. Contas reais começam vazias.
 
 ## Testes
+- `tests/core.test.js` — regras de agenda, políticas, faturamento (pela data do pagamento), formatos BR.
+- `tests/db.test.mjs` — as 8 migrações num Postgres real (PGlite): RLS, reserva atômica, página pausada, LGPD.
+- `tests/e2e/` — roteiros Playwright: `remote_flow.py` usa um Supabase simulado (`supabase-mock.js`) para testar a camada `remote.js` ponta a ponta sem rede.
 
 ```bash
 npm i
@@ -46,21 +49,23 @@ node --test tests/db.test.mjs      # migração real em Postgres (PGlite): RLS, 
    supabase link --project-ref <REF>
    supabase db push      # aplica supabase/migrations/*
    ```
-   `20261209000003_cron.sql` precisa das extensões `pg_cron` e `pg_net` e de dois segredos no Vault (instruções no próprio arquivo).
+   `20261209000009_push.sql` ativa `pg_cron` e `pg_net`, cria o segredo interno do agendador e o job de envio. Nada para configurar à mão.
 3. Auth → URL Configuration: Site URL = seu domínio; adicione `https://seu-dominio/#recuperar` em Redirect URLs.
 4. Preencha `config.js` com `supabaseUrl` e `supabaseAnonKey` (públicas; a proteção vem do RLS).
 5. Realtime: a migração já adiciona `appointments`, `notifications` e `availability_versions` à publicação `supabase_realtime`.
    - Painel do barbeiro: escuta `appointments` filtrado por `shop_id` (RLS garante isolamento).
    - Página pública: escuta só `availability_versions` (sem dados pessoais) e rebusca `get_available_slots`.
 
-## Configurar Web Push
+## Web Push
 
-```bash
-npx web-push generate-vapid-keys
-supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:voce@dominio.com.br
-supabase functions deploy send-notifications --no-verify-jwt
-```
-Coloque a chave **pública** em `config.js` (`vapidPublicKey`). No iPhone, o push só funciona com o app adicionado à Tela de Início (iOS 16.4+).
+Já funciona sem configuração manual:
+
+1. `supabase functions deploy send-notifications --no-verify-jwt` (a função valida o cabeçalho `x-cron-secret`).
+2. Na primeira execução a função gera o par VAPID e guarda em `public.app_secrets` (RLS sem políticas, sem acesso pela API pública). O app lê só a chave pública via `rpc('get_vapid_public_key')`.
+3. Barbeiro: Notificações → **Ativar alertas neste aparelho** (inscreve e manda um teste). Cliente: marca "Quero lembretes" ao reservar.
+4. Envios: novo agendamento, cancelamento, reagendamento, aviso 15 min antes (barbeiro); confirmação e lembretes 24h/1h (cliente, só com consentimento).
+
+Opcional: `supabase secrets set VAPID_SUBJECT=mailto:voce@dominio.com.br`. No iPhone, o push só funciona com o app adicionado à Tela de Início (iOS 16.4+).
 
 ## Arquitetura
 

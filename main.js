@@ -7,6 +7,9 @@
 
   const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes'];
   const NAV = [['inicio', 'house', 'Início'], ['agenda', 'calendar', 'Agenda'], ['servicos', 'scissors', 'Serviços'], ['clientes', 'users', 'Clientes'], ['financeiro', 'chart-column', 'Faturamento']];
+  const GROUPS = [['Operação', [['inicio', 'house', 'Início'], ['agenda', 'calendar', 'Agenda'], ['clientes', 'users', 'Clientes']]],
+    ['Negócio', [['servicos', 'scissors', 'Serviços'], ['financeiro', 'chart-column', 'Faturamento']]],
+    ['Conta', [['notificacoes', 'bell', 'Notificações'], ['ajustes', 'settings', 'Ajustes']]]];
   const route = () => decodeURIComponent((location.hash || '').replace(/^#/, ''));
 
   function useTheme() {
@@ -48,14 +51,10 @@
     const pr = ctx.profile;
     return html`<div class="shell" style=${`--acc:${pr.accent || '#C39A70'}`}>
       <aside class="side" aria-label="Navegação principal">
-        <div class="side-brand"><${Brand} h=${92} /></div>
-        <nav>
-          ${NAV.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><${Icon} n=${i} />${l}</a>`)}
-          <a href="#notificacoes" aria-current=${page === 'notificacoes' ? 'page' : null}><${Icon} n="bell" />Notificações${unread > 0 && html`<span class="cnt badge plain" style="background:var(--acc);color:var(--acc-ink)">${unread}</span>`}</a>
-          <a href="#ajustes" aria-current=${page === 'ajustes' ? 'page' : null}><${Icon} n="settings" />Ajustes</a>
-        </nav>
-        <div class="foot stack-s">
-          <a class="card pad row g8" href=${'#b-' + pr.slug} style="text-decoration:none;padding:12px"><${Avatar} src=${pr.avatar} name=${ctx.mine.display_name} cls="s" /><span class="grow" style="min-width:0"><b class="sm ellip" style="display:block">${ctx.mine.display_name}</b><span class="xs mut ellip" style="display:block">/b/${pr.slug}</span></span><${Icon} n="external-link" s="s" /></a>
+        <div class="side-brand"><${Brand} h=${86} /></div>
+        ${GROUPS.map(([g, items]) => html`<div class="grp">${g}</div><nav>${items.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><span class="nic"><${Icon} n=${i} s="s" /></span>${l}${k === 'notificacoes' && unread > 0 && html`<span class="cnt badge plain" style="background:var(--acc);color:var(--acc-ink)">${unread}</span>`}</a>`)}</nav>`)}
+        <div class="foot">
+          <a class="side-link row g8" href=${'#b-' + pr.slug} style="text-decoration:none"><${Avatar} src=${pr.avatar} name=${ctx.mine.display_name} cls="s" /><span class="grow" style="min-width:0"><b class="sm ellip" style="display:block">${ctx.mine.display_name}</b><span class="xs mut ellip" style="display:block">Ver minha página</span></span><${Icon} n="external-link" s="s" /></a>
         </div>
       </aside>
       <div class="main">
@@ -68,7 +67,7 @@
         <main id="conteudo">${children}</main>
       </div>
       <nav class="bnav" aria-label="Navegação">
-        ${NAV.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><${Icon} n=${i} /><span>${l}</span></a>`)}
+        ${NAV.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><span class="nic"><${Icon} n=${i} /></span><span>${l}</span></a>`)}
       </nav>
     </div>`;
   }
@@ -104,7 +103,7 @@
     if (r === 'reserva') return html`<${P.ManageBooking} /><${Toasts} />`;
     if (r === 'privacidade') return html`<${P.Privacy} />`;
     if (S.loading && ['entrar', 'onboarding', ''].includes(r)) return BOOT;
-    if (r === 'entrar') return ctx && ctx.shop ? (setTimeout(() => go('inicio')), null) : html`<${P.Login} /><${Toasts} />`;
+    if (r === 'entrar') return ctx ? (setTimeout(() => go(ctx.shop ? 'inicio' : 'onboarding')), null) : html`<${P.Login} /><${Toasts} />`;
     if (r === 'criar-conta') return html`<${P.Signup} /><${Toasts} />`;
     if (r === 'recuperar') return html`<${P.Recover} /><${Toasts} />`;
     if (r === 'onboarding') { if (!ctx) return (setTimeout(() => go('entrar')), null); if (ctx.shop) return (setTimeout(() => go('inicio')), null); return html`<${P.Onboarding} user=${ctx.user} /><${Toasts} />`; }
@@ -130,7 +129,7 @@
   }
 
   // PWA: registra o service worker só quando o app está publicado com push configurado (fora de iframes/sandbox).
-  if ('serviceWorker' in navigator && window.UI.CFG.vapidPublicKey && window.top === window.self) {
+  if ('serviceWorker' in navigator && window.BARBEROS_REMOTE && window.top === window.self) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW não registrado:', e));
   }
   window.addEventListener('error', (e) => { console.error(e.error || e.message); });

@@ -30,7 +30,24 @@
   const copyLink = (slug) => (isPreview() ? toast(PREVIEW_MSG) : copyText('https://' + publicUrl(slug)));
   const CFG = window.BARBEROS_CONFIG || {};
   /* Push só é oferecido quando a infraestrutura existe de fato: service worker + PushManager + chave VAPID pública configurada. */
-  const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.vapidPublicKey;
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushReady = () => pushSupported() && !!window.BARBEROS_REMOTE && !!(window.Store && window.Store.pushKey && window.Store.pushKey());
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const keyBytes = (b64) => { const s = b64.replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(bin, (c) => c.charCodeAt(0)); };
+  /* Inscreve este aparelho no push (precisa de permissão já concedida). Devolve { endpoint, p256dh, auth }. */
+  async function subscribePush() {
+    const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    const key = keyBytes(window.Store.pushKey());
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey).join() !== key.join()) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await Promise.race([reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+      new Promise((_, no) => setTimeout(() => no(new Error('O serviço de push do navegador não respondeu. Tente de novo em instantes.')), 20000))]);
+    const j = sub.toJSON(); return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth };
+  }
+  async function currentPush() {
+    try { if (!pushSupported()) return null; const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && (await reg.pushManager.getSubscription()); return sub ? sub.endpoint : null; } catch (e) { return null; }
+  }
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
   /* ---------- Ícone ---------- */
@@ -347,6 +364,31 @@
     </div>`;
   }
 
+  /* ---------- mini gráficos ---------- */
+  let sparkId = 0;
+  function Spark({ values = [], label }) {
+    const id = useMemo(() => 'sp' + ++sparkId, []);
+    const n = values.length, max = Math.max(1, ...values), W = 100, H = 30;
+    if (!n) return null;
+    const pts = values.map((v, i) => [n > 1 ? (i / (n - 1)) * W : W / 2, H - 3 - (v / max) * (H - 8)]);
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+    const last = pts[n - 1];
+    return html`<svg class="spark" viewBox=${`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label=${label}>
+      <defs><linearGradient id=${id} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".32"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>
+      <path d=${d + `L${W},${H}L0,${H}Z`} fill=${`url(#${id})`} />
+      <path d=${d} fill="none" stroke="var(--acc)" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx=${last[0]} cy=${last[1]} r="2.6" fill="var(--acc)" vector-effect="non-scaling-stroke" />
+    </svg>`;
+  }
+  function Ring({ pct = 0, size = 40, stroke = 4, label }) {
+    const r = (size - stroke) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct));
+    return html`<svg class="ring" width=${size} height=${size} viewBox=${`0 0 ${size} ${size}`} role="img" aria-label=${label}>
+      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke="var(--sf3)" stroke-width=${stroke} />
+      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke="var(--acc)" stroke-width=${stroke} stroke-linecap="round"
+        stroke-dasharray=${`${c * p} ${c}`} transform=${`rotate(-90 ${size / 2} ${size / 2})`} />
+    </svg>`;
+  }
+
   /* ---------- hook: re-render em mudanças do Store (tempo real) ---------- */
   function useStore() {
     const [, set] = useState(0);
@@ -357,8 +399,8 @@
 
   window.UI = {
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
-    WD, WDL, MON, CFG, pushReady, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
+    WD, WDL, MON, CFG, pushReady, pushSupported, isIOS, isStandalone, subscribePush, currentPush, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
     Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
-    ImageUpload, Cropper, autoCrop, checkFile, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
+    ImageUpload, Cropper, autoCrop, checkFile, Spark, Ring, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
 })();

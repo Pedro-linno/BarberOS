@@ -180,6 +180,7 @@
 
     /* ============ Disponibilidade ============ */
     slotsLoading: () => false,
+    pushKey: () => null,
     slots(profId, serviceId, ymd, opt = {}) {
       const ignoreId = opt.ignoreId || null;
       // rpc('get_available_slots', { p_professional, p_service, p_date })
@@ -201,7 +202,6 @@
         const shop = db.shops.find((s) => s.id === v.prof.shop_id);
         let client = db.clients.find((c) => c.shop_id === shop.id && c.phone === phoneE);
         if (!client) { client = { id: uid(), shop_id: shop.id, name: name.trim(), phone: phoneE, notes: '', favorite: false, created_at: nowIso() }; db.clients.push(client); }
-        else client.name = name.trim();
         const appt = { id: uid(), shop_id: shop.id, professional_id, service_id, client_id: client.id, start_at: v.start_at, end_at: v.end_at,
           status: shop.policy.autoConfirm ? 'confirmed' : 'pending', price_cents: v.svc.price_cents, source: 'public', token_hash: tokHash, notify_opt_in: !!notify, created_at: nowIso() };
         db.appointments.push(appt);

@@ -10,7 +10,7 @@
   const MINE = 'barberos:minhas-reservas';
   const mineList = () => { try { return JSON.parse(localStorage.getItem(MINE) || '[]'); } catch (e) { return []; } };
   const saveMine = (item) => { try { localStorage.setItem(MINE, JSON.stringify([item, ...mineList().filter((x) => x.token !== item.token)].slice(0, 10))); } catch (e) {} };
-  const pushSupported = window.UI.pushReady;
+  const pushSupported = () => window.UI.pushReady() && !(window.UI.isIOS() && !window.UI.isStandalone());
   const durLabel = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? C.pad(m % 60) : ''}`);
 
   /* =================================================================== LANDING */
@@ -28,8 +28,11 @@
           <div class="row g8 wrap"><a class="btn pri lg" href="#criar-conta">Criar minha conta<${Icon} n="arrow-right" s="s" /></a>
             <button class="btn sec lg" onClick=${demo} disabled=${busy}>${busy ? html`<span class="spin"></span>` : html`<${Icon} n="eye" s="s" />`}Explorar demonstração</button></div>
           <p class="sm mut2" style="margin-top:14px">A demonstração usa dados fictícios e fica marcada como tal.</p>
+          <div class="strip">${[['calendar-check', 'Sem horário duplicado'], ['smartphone', 'Cliente agenda sem instalar'], ['wallet', 'PIX, dinheiro e cartão']].map(([i, l]) => html`<span><${Icon} n=${i} s="s" />${l}</span>`)}</div>
         </div>
-        <div aria-hidden="true">
+        <div aria-hidden="true" class="hero-art">
+          <div class="notif-float"><span class="ni"><${Icon} n="calendar-plus" s="s" /></span><div><b>Novo agendamento</b><p>Lucas S. marcou Corte clássico para hoje às 16:00.</p></div></div>
+          <div class="notif-float two"><span class="ni"><${Icon} n="wallet" s="s" /></span><div><b>R$ 75,00 recebido</b><p>Corte + barba · PIX</p></div></div>
           <div class="phone"><div class="phone-notch"></div><div class="phone-in" style="padding:46px 16px 16px;font-size:12px">
             <div class="row between"><div class="row g8"><img src="img/avatar.jpg" style="width:30px;height:30px;border-radius:50%;object-fit:cover" alt="" /><b style="font-family:Manrope,Inter,sans-serif;font-size:15px">Bom dia, Marcos</b></div><${Icon} n="bell" s="s" /></div>
             <div style="margin-top:14px;padding:12px;border-radius:14px;background:#1B1D20;border:1px solid rgba(245,242,236,.08)">
@@ -48,7 +51,7 @@
            ['calendar-check', 'Sem horário duplicado', 'A duração de cada serviço define a grade. Dois clientes nunca ficam com o mesmo horário.'],
            ['bell-ring', 'Avisos que chegam', 'Central de notificações no app e push no celular quando configurado, com lembretes 24h e 1h antes.'],
            ['chart-column', 'Faturamento de verdade', 'Recebido, previsto e ticket médio vindos da sua agenda. Cancelamento não vira receita.']]
-          .map(([i, t, d]) => html`<div class="card"><${Icon} n=${i} s="l" /><h3 class="t3">${t}</h3><p>${d}</p></div>`)}
+          .map(([i, t, d]) => html`<div class="card"><span class="fi"><${Icon} n=${i} /></span><h3 class="t3">${t}</h3><p>${d}</p></div>`)}
       </section>
       <footer class="land-nav sm mut" style="padding-bottom:32px"><span>© ${new Date().getFullYear()} Barber OS</span><a href="#privacidade">Privacidade</a></footer>
     </div>`;
@@ -56,13 +59,18 @@
 
   /* =================================================================== AUTH */
   function AuthShell({ title, sub, children, foot }) {
-    return html`<div class="auth fadein"><div class="auth-box">
-      <div style="margin-bottom:24px"><${Brand} href="#landing" h=${96} /></div>
+    return html`<div class="auth2"><aside class="auth-art" aria-hidden="true">
+      <${Brand} href="#landing" h=${84} />
+      <div><h2>Sua cadeira cheia. Sua agenda em ordem.</h2>
+        <ul>${['Link próprio para o cliente agendar', 'Horários calculados pela duração do corte', 'Faturamento do dia em tempo real'].map((l) => html`<li><${Icon} n="circle-check" s="s" />${l}</li>`)}</ul></div>
+      <span class="xs" style="opacity:.6">© ${new Date().getFullYear()} Barber OS</span>
+    </aside><div class="auth fadein"><div class="auth-box">
+      <div class="auth-logo" style="margin-bottom:24px"><${Brand} href="#landing" h=${96} /></div>
       <h1 class="t1">${title}</h1>${sub && html`<p class="mut" style="margin:8px 0 0">${sub}</p>`}
       <div class="card pad-l" style="margin-top:22px">${children}</div>
       ${foot && html`<p class="sm mut" style="text-align:center;margin-top:18px">${foot}</p>`}
       ${S.mode === 'local' && !S.persistent && html`<div class="callout" style="margin-top:16px"><${Icon} n="triangle-alert" s="s" /><span>Este navegador bloqueia armazenamento local. Seus dados somem ao fechar a aba até o Supabase ser conectado.</span></div>`}
-    </div></div>`;
+    </div></div></div>`;
   }
   function Login() {
     const [f, setF] = useState({ email: '', password: '' }); const [busy, setBusy] = useState(false); const [e, setE] = useState('');
@@ -115,9 +123,14 @@
   }
 
   /* =================================================================== ONBOARDING */
+  function suggestSlug(name) {
+    let base = C.slugify(name); if (base.length < 3) base = (base ? base + '-' : '') + 'barber';
+    let slug = base, i = 2; while (S.slugTaken(slug) && i < 50) slug = `${base}-${i++}`;
+    return slug;
+  }
   function Onboarding({ user }) {
     const [step, setStep] = useState(0);
-    const [f, setF] = useState({ displayName: user.pro_name || user.name, specialty: '', bio: '', avatar: '', banner: '', shopName: '', city: '', whatsapp: '', address: '', slug: C.slugify(user.pro_name || user.name) });
+    const [f, setF] = useState({ displayName: user.pro_name || user.name, specialty: '', bio: '', avatar: '', banner: '', shopName: '', city: '', whatsapp: '', address: '', slug: suggestSlug(user.pro_name || user.name) });
     const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
     const [busy, setBusy] = useState(false);
     const slugErr = C.slugError(f.slug, S.slugTaken(f.slug) ? [f.slug] : []);
@@ -179,7 +192,8 @@
     const wd = C.weekdayOf(t);
     return html`<div class="pub fadein" style=${`--acc:${accent}`}>
       ${isOwner && html`<div class="owner-bar"><span class="row g8"><${Icon} n="eye" s="s" />Você está vendo sua página pública</span><a class="btn sm sec" href="#ajustes">Editar</a></div>`}
-      ${shop.demo && html`<div class="demo-flag"><${Icon} n="info" s="s" />Página de demonstração com dados fictícios</div>`}
+      ${shop.demo && html`<div class="demo-flag"><${Icon} n="info" s="s" />${shop.test ? 'Página de teste' : 'Página de demonstração'} com dados fictícios</div>`}
+      ${profile.banner && html`<div class="pub-bd" aria-hidden="true" style=${`background-image:url("${String(profile.banner).replace(/"/g, '%22')}")`}></div>`}
       <div class="pub-wrap">
         <div class="banner">
           ${profile.banner ? html`<img src=${profile.banner} alt=${'Espaço de ' + shop.name} />` : html`<div class="banner-ph"><img src="img/logo.webp" alt="" class="banner-logo" /></div>`}
@@ -268,7 +282,9 @@
       try {
         const r = await S.book({ professional_id: pid, service_id: sid, start_at: slot, name: f.name, phone: f.phone, notify: f.notify });
         saveMine({ token: r.token, code: r.code, slug: profile.slug, start_at: r.appointment.start_at });
-        if (f.notify && pushSupported()) { try { await Notification.requestPermission(); } catch (e) {} }
+        if (f.notify && pushSupported()) {
+          try { if ((await Notification.requestPermission()) === 'granted') { const s = await window.UI.subscribePush(); await S.subscribeClientPush(r.token, s); } } catch (e) { /* lembrete por push é opcional: a reserva já está confirmada */ }
+        }
         setDone({ ...r, name: f.name }); haptic(20);
       } catch (e) { mineRef.current = false; fail(e); setBusy(false); if (/ocupado/.test(e.message)) { setSlot(null); go(order.indexOf('time')); } }
     };
@@ -278,7 +294,8 @@
       <div class="flow-in">
         <div class="row between"><button class="ibtn" aria-label=${step ? 'Voltar' : 'Fechar'} onClick=${() => (step ? go(step - 1) : onClose())}><${Icon} n=${step ? 'chevron-left' : 'x'} /></button>
           <span class="row g8"><${Avatar} src=${profile.avatar} name=${page.prof.display_name} cls="s" /><b class="sm">${shop.name}</b></span><span style="width:44px"></span></div>
-        <div class="prog"><div class="prog-bar" role="progressbar" aria-valuenow=${step + 1} aria-valuemin="1" aria-valuemax=${order.length}><i style=${`width:${pct}%`}></i></div><span class="xs mut">Etapa ${step + 1} de ${order.length}</span></div>
+        <div class="stepper" style=${`--n:${order.length}`} role="progressbar" aria-valuenow=${step + 1} aria-valuemin="1" aria-valuemax=${order.length} aria-label=${`Etapa ${step + 1} de ${order.length}`}>
+          ${order.map((k, i) => html`<span class=${i === step ? 'on' : i < step ? 'done' : ''}>${{ svc: 'Serviço', pro: 'Profissional', time: 'Horário', you: 'Seus dados' }[k]}</span>`)}</div>
         ${cur === 'svc' && html`<h1 class="t1" style="margin-bottom:6px">Qual vai ser hoje?</h1>${profile.welcome ? html`<p class="mut" style="margin:0 0 18px">${profile.welcome}</p>` : html`<p class="mut" style="margin:0 0 18px">Escolha o serviço. A duração já reserva o tempo certo.</p>`}
           <div class="col g8">${services.map((s) => html`<button class="opt" aria-pressed=${sid === s.id} onClick=${() => { setSid(s.id); setSlot(null); setDate(null); haptic(); }}>
             ${s.photo ? html`<img src=${s.photo} alt="" style="width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none" />` : html`<div class="svc-ph" style="width:56px;height:56px"><${Icon} n="scissors" /></div>`}

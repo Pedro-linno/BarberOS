@@ -33,6 +33,8 @@ test('migração aplica', async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000004_app_support.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000005_security_hardening.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000006_finance_by_payment_date.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261209000007_review_fixes.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261209000008_performance.sql', import.meta.url), 'utf8'));
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'joao@x.com', '{"full_name":"João Silva"}'), ($2, 'ana@y.com', '{}')`, [U1, U2]);
   assert.equal((await one(`select full_name from profiles where id = $1`, [U1])).full_name, 'João Silva');
 });
@@ -167,4 +169,15 @@ test('exclusão de conta apaga a barbearia do dono e não toca a dos outros', as
   assert.equal((await one(`select count(*)::int n from auth.users where id = $1`, [U2])).n, 0);
   assert.equal((await one(`select count(*)::int n from shops where id = $1`, [shop1])).n, 1);
   await assert.rejects(as('anon', null, () => db.query(`select delete_my_account()`)), /permission denied/);
+});
+
+test('página pausada não mostra horários; reserva não renomeia cliente', async () => {
+  const c0 = (await one(`select name, phone from clients where shop_id = $1 and phone is not null limit 1`, [shop1]));
+  const s = (await one(`select start_at from get_available_slots($1, $2, $3) limit 1`, [prof1, svc1, day])).start_at;
+  await as('anon', null, () => db.query(`select book_appointment($1, $2, $3, 'Nome Falso', $4)`, [prof1, svc1, s, c0.phone]));
+  assert.equal((await one(`select name from clients where shop_id = $1 and phone = $2`, [shop1, c0.phone])).name, c0.name);
+  await db.query(`update public_profiles set published = false where professional_id = $1`, [prof1]);
+  const n = (await as('anon', null, () => one(`select count(*)::int n from get_slots_range($1, $2, $3::date, 7)`, [prof1, svc1, day]))).n;
+  assert.equal(n, 0);
+  await db.query(`update public_profiles set published = true where professional_id = $1`, [prof1]);
 });

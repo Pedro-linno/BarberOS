@@ -11,7 +11,9 @@
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
   const listeners = new Set(); let ver = 0;
-  const emit = (src) => { ver++; listeners.forEach((fn) => { try { fn(src); } catch (e) { console.error(e); } }); };
+  const pc = {};
+  const pcClear = () => { for (const k in pc) delete pc[k]; };
+  const emit = (src) => { ver++; if (src === 'local') pcClear(); listeners.forEach((fn) => { try { fn(src); } catch (e) { console.error(e); } }); };
   const err = (m) => { const e = new Error(m); e.userMessage = m; return e; };
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
   const nowIso = () => new Date().toISOString();
@@ -99,8 +101,8 @@
         const [shop, pros, hours, exc, profs, svcs, cls, apps, pays, blocks, notes, gal, jobs] = await Promise.all([
           q(sb.from('shops').select('*').eq('id', sid).single()),
           q(sb.from('professionals').select('*').eq('shop_id', sid).order('sort')),
-          q(sb.from('working_hours').select('*')),
-          q(sb.from('schedule_exceptions').select('*')),
+          q(sb.from('working_hours').select('*, professionals!inner(shop_id)').eq('professionals.shop_id', sid)),
+          q(sb.from('schedule_exceptions').select('*, professionals!inner(shop_id)').eq('professionals.shop_id', sid)),
           q(sb.from('public_profiles').select('*').eq('shop_id', sid)),
           q(sb.from('services').select('*').eq('shop_id', sid).order('sort')),
           q(sb.from('clients').select('*').eq('shop_id', sid)),
@@ -148,7 +150,7 @@
   const ready = new Promise((res) => { const t = setInterval(() => { if (status === 'ready') { clearInterval(t); res(); } }, 50); });
 
   /* ---------- página pública e horários (anônimo) ---------- */
-  const pc = {}, sc = {}, watched = {};
+  const sc = {}, watched = {};
   const PAGE_TTL = 30000;
   async function fetchPage(slug) {
     pc[slug] = { ...(pc[slug] || {}), loading: true };
@@ -195,6 +197,9 @@
   const memberOf = (pid) => cache && cache.pros && cache.pros.some((p) => p.id === pid);
 
   const slugCache = {};
+  let vapidKey = null;
+  const loadVapid = () => sb.rpc('get_vapid_public_key').then(({ data }) => { if (data && data !== vapidKey) { vapidKey = data; emit('push'); } else if (!data) setTimeout(loadVapid, 30000); }, () => setTimeout(loadVapid, 30000));
+  loadVapid();
   const Store = {
     mode: 'remote', persistent: true, client: sb,
     get loading() { return status === 'loading'; },
@@ -206,6 +211,15 @@
     prefs: L.prefs, setPrefs: (p) => { L.setPrefs(p); emit('prefs'); },
     compressImage: L.compressImage,
     usageBytes: () => 0,
+    /* ---------- Push ---------- */
+    pushKey: () => vapidKey,
+    async savePushSub(s) {
+      if (!user) throw err('Sessão expirada. Entre de novo.');
+      await q(sb.rpc('save_my_push', { p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth, p_user_agent: navigator.userAgent.slice(0, 200) }));
+    },
+    async removePushSub(endpoint) { if (user) await q(sb.from('push_subscriptions').delete().eq('endpoint', endpoint).eq('user_id', user.id)); },
+    async subscribeClientPush(token, s) { await q(sb.rpc('subscribe_client_push', { p_token: token, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth })); },
+    async requestTestPush() { await q(sb.rpc('request_test_push')); },
     async enterDemo() { try { sessionStorage.setItem('barberos:mode', 'demo'); } catch (e) {} location.hash = '#demo'; location.reload(); return new Promise(() => {}); },
 
     /* ---------- Auth ---------- */

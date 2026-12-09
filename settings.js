@@ -252,7 +252,7 @@
       </div>
       <div class="row g8 wrap"><button class="btn sec" onClick=${() => { S.signOut(); location.hash = '#entrar'; }}><${Icon} n="log-out" s="s" />Sair</button>
         <button class="btn dan" onClick=${() => setDel(true)}><${Icon} n="trash-2" s="s" />Excluir conta</button></div>
-      ${del && html`<${Confirm} title="Excluir conta?" text="Sua barbearia, serviços, agenda, clientes e pagamentos serão apagados deste navegador. Não dá para desfazer." okLabel="Excluir tudo" danger onOk=${async () => { await S.deleteAccount(); location.hash = '#landing'; }} onClose=${() => setDel(false)} />`}
+      ${del && html`<${Confirm} title="Excluir conta?" text="Sua barbearia, serviços, agenda, clientes e pagamentos serão apagados deste navegador. Não dá para desfazer." okLabel="Excluir tudo" danger onOk=${async () => { location.hash = '#landing'; await S.deleteAccount(); }} onClose=${() => setDel(false)} />`}
     </div>`;
   }
 
