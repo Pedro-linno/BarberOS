@@ -1,5 +1,7 @@
 # AgendCort
 
+Endereço oficial: https://agendcort.vercel.app
+
 App web instalável (PWA) de agendamento para barbeiros e barbearias: painel, agenda em tempo real, catálogo de serviços, perfil público com link exclusivo, agendamento do cliente sem conta, clientes, financeiro e notificações.
 
 ## Estado atual (o que está pronto e o que falta)

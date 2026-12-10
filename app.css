@@ -510,7 +510,7 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opa
 @media(min-width:980px){
   .auth2{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
   .auth-art{display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;padding:40px;min-height:100vh;
-    background:linear-gradient(180deg,rgba(8,8,9,.2),rgba(8,8,9,.92)),url(img/banner.jpg) center/cover;color:#F5F2EC;border-right:1px solid var(--ln)}
+    background:#0F1012;color:#F5F2EC;border-right:1px solid var(--ln)}
   .auth-art::after{content:"";position:absolute;inset:0;background:radial-gradient(80% 60% at 20% 100%,color-mix(in srgb,var(--acc) 30%,transparent),transparent 70%);pointer-events:none}
   .auth-art > *{position:relative;z-index:1}
   .auth-art h2{font-size:44px;line-height:1.02;letter-spacing:-.04em;font-weight:800;max-width:14ch}
@@ -562,3 +562,11 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opa
 @media(min-width:900px){.cta-bar{display:none}.pub{padding-bottom:60px}}
 .callout.ok{border-color:color-mix(in srgb,var(--ok,#4CB782) 40%,transparent);background:color-mix(in srgb,var(--ok,#4CB782) 10%,var(--sf2))}
 .callout.ok .ic{color:var(--ok,#4CB782)}
+
+/* mostrar/ocultar senha */
+.pw-wrap{position:relative}
+.pw-wrap .inp{padding-right:52px}
+.pw-eye{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:var(--mut);cursor:pointer;transition:color var(--t),background var(--t)}
+.pw-eye:hover{color:var(--ink);background:var(--hi)}
+.pw-eye[aria-pressed="true"]{color:var(--acc-text)}
+.pw-eye .ic{width:20px;height:20px}

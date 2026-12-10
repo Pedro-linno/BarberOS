@@ -84,8 +84,6 @@
         <p class="xs mut2 row g8" style="justify-content:center;margin:0"><${Icon} n="lock" s="s" />Você continua conectado neste aparelho até tocar em Sair.</p>
         <a class="sm mut" href="#recuperar" style="text-align:center;display:block">Esqueci minha senha</a>
       </form>
-      <div class="callout" style="margin-top:18px;align-items:center"><${Icon} n="user" s="s" /><span class="grow">Conta de teste<br/><span class="kbd">${S.testAccount.email}</span> · <span class="kbd">${S.testAccount.password}</span></span>
-        <button class="btn sec sm" type="button" onClick=${() => setF({ email: S.testAccount.email, password: S.testAccount.password })}>Preencher</button></div>
     </${AuthShell}>`;
   }
   function Signup() {
@@ -189,7 +187,7 @@
     const nextFree = minSvc && S.nextFree(prof.id, minSvc.id, t);
     const isOwner = viewer && viewer.shop && viewer.shop.id === shop.id;
     const url = 'https://' + publicUrl(slug);
-    const share = async () => { if (window.UI.isPreview()) return toast(window.UI.PREVIEW_MSG); try { if (navigator.share) { await navigator.share({ title: prof.display_name, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } copyText(url); };
+    const share = async () => { if (!window.UI.linkLive(slug)) return toast(window.UI.PREVIEW_MSG); try { if (navigator.share) { await navigator.share({ title: prof.display_name, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } copyText(url); };
     const wd = C.weekdayOf(t);
     return html`<div class="pub fadein" style=${`--acc:${accent}`}>
       ${isOwner && html`<div class="owner-bar"><span class="row g8"><${Icon} n="eye" s="s" />Você está vendo sua página pública</span><a class="btn sm sec" href="#ajustes">Editar</a></div>`}

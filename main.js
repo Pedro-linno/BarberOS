@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const S = window.Store;
-  const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, copyLink, isPreview, PREVIEW_MSG, useStore, publicUrl, fail } = window.UI;
+  const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, copyLink, isPreview, linkLive, SITE, PREVIEW_MSG, useStore, publicUrl, fail } = window.UI;
   const Sc = window.Screens, P = window.PublicUI, { Settings } = window.SettingsUI;
 
   const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes'];
@@ -37,12 +37,12 @@
       <div class="kbd" style="display:block;padding:14px;font-size:14px;margin-bottom:14px">${publicUrl(ctx.profile.slug)}</div>
       <div class="grid g2">
         <button class="btn pri" onClick=${() => copyLink(ctx.profile.slug)}><${Icon} n="copy" s="s" />Copiar link</button>
-        ${isPreview() ? html`<button class="btn sec" onClick=${() => toast(PREVIEW_MSG)}><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</button>`
+        ${!linkLive(ctx.profile.slug) ? html`<button class="btn sec" onClick=${() => toast(PREVIEW_MSG)}><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</button>`
           : html`<a class="btn sec" href=${'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />Enviar no WhatsApp</a>`}
-        <button class="btn sec" onClick=${() => (isPreview() ? toast(PREVIEW_MSG) : copyText(msg, 'Mensagem copiada'))}><${Icon} n="mail" s="s" />Copiar mensagem</button>
+        <button class="btn sec" onClick=${() => (!linkLive(ctx.profile.slug) ? toast(PREVIEW_MSG) : copyText(msg, 'Mensagem copiada'))}><${Icon} n="mail" s="s" />Copiar mensagem</button>
         <a class="btn sec" href=${'#b-' + ctx.profile.slug} onClick=${onClose}><${Icon} n="eye" s="s" />Abrir página</a>
       </div>
-      ${isPreview() && html`<p class="hint" style="margin:14px 0 0">Endereço de exemplo. O link verdadeiro aparece aqui quando o app estiver publicado.</p>`}
+      ${!linkLive(ctx.profile.slug) && html`<p class="hint" style="margin:14px 0 0">Você está na prévia: este link só abre depois que você criar a conta em <a class="acc" href=${'https://' + SITE + '/#criar-conta'} target="_blank" rel="noopener">${SITE}</a>.</p>`}
     </${Sheet}>`;
   }
 

@@ -23,12 +23,16 @@
   const ago = (iso) => { const m = Math.round((Date.now() - +new Date(iso)) / 60000); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); if (hh < 24) return `há ${hh} h`; return `há ${Math.floor(hh / 24)} d`; };
   const haptic = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
   const waLink = (e164, text) => `https://wa.me/${String(e164 || '').replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}`;
-  /* No preview o link real ainda não existe: mostramos um endereço de exemplo reservado (.example nunca abre site de terceiros). */
-  const isPreview = () => !window.BARBEROS_REMOTE;
-  const publicUrl = (slug) => (window.BARBEROS_REMOTE ? `${location.host}${location.pathname.replace(/index\.html$/, '')}#b-${slug}` : `seu-link.example/b/${slug}`);
-  const PREVIEW_MSG = 'Na pré-visualização o link ainda não é público. Ele passa a funcionar quando o app estiver publicado.';
-  const copyLink = (slug) => (isPreview() ? toast(PREVIEW_MSG) : copyText('https://' + publicUrl(slug)));
+  /* Links públicos sempre no endereço oficial (config.publicBaseUrl = agendcort.vercel.app).
+     Na prévia (artefato) os dados ficam só neste navegador: o link só funciona de verdade para contas que existem no servidor. */
   const CFG = window.BARBEROS_CONFIG || {};
+  const SITE = String(CFG.publicBaseUrl || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const isPreview = () => !window.BARBEROS_REMOTE;
+  const LIVE_IN_PREVIEW = ['pedro-lino']; // conta de teste: existe também no servidor
+  const linkLive = (slug) => !isPreview() || LIVE_IN_PREVIEW.includes(slug);
+  const publicUrl = (slug) => `${SITE || (isPreview() ? 'seu-link.example' : location.host + location.pathname.replace(/index\.html$/, '').replace(/\/$/, ''))}/#b-${slug}`;
+  const PREVIEW_MSG = `Esta é a prévia: os dados ficam só neste navegador. Para ter seu link funcionando, crie sua conta em ${SITE || 'seu endereço publicado'}.`;
+  const copyLink = (slug) => (linkLive(slug) ? copyText('https://' + publicUrl(slug)) : toast(PREVIEW_MSG));
   /* Push só é oferecido quando a infraestrutura existe de fato: service worker + PushManager + chave VAPID pública configurada. */
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushReady = () => pushSupported() && !!window.BARBEROS_REMOTE && !!(window.Store && window.Store.pushKey && window.Store.pushKey());
@@ -127,8 +131,12 @@
   }
   function Input({ label, hint, error, value, onInput, type = 'text', ...rest }) {
     const id = useMemo(() => 'f' + ++fid, []);
+    const [show, setShow] = useState(false);
+    const pw = type === 'password';
+    const input = html`<input id=${id} class="inp" type=${pw && show ? 'text' : type} value=${value ?? ''} aria-invalid=${!!error} onInput=${(e) => onInput(e.target.value)} ...${rest} ...${pw ? { autocapitalize: 'none', spellcheck: false } : {}} />`;
     return html`<${Field} label=${label} hint=${hint} error=${error} id=${id}>
-      <input id=${id} class="inp" type=${type} value=${value ?? ''} aria-invalid=${!!error} onInput=${(e) => onInput(e.target.value)} ...${rest} /></${Field}>`;
+      ${pw ? html`<div class="pw-wrap">${input}<button type="button" class="pw-eye" aria-controls=${id} aria-pressed=${show} aria-label=${show ? 'Ocultar senha' : 'Mostrar senha'} title=${show ? 'Ocultar senha' : 'Mostrar senha'}
+          onMouseDown=${(e) => e.preventDefault()} onClick=${() => setShow(!show)}><${Icon} n=${show ? 'eye-off' : 'eye'} /></button></div>` : input}</${Field}>`;
   }
   function Textarea({ label, hint, value, onInput, max, ...rest }) {
     const id = useMemo(() => 'f' + ++fid, []);
@@ -402,7 +410,7 @@
 
   window.UI = {
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
-    WD, WDL, MON, CFG, pushReady, pushSupported, isIOS, isStandalone, subscribePush, currentPush, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
+    WD, WDL, MON, CFG, pushReady, pushSupported, isIOS, isStandalone, subscribePush, currentPush, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, linkLive, SITE, PREVIEW_MSG, dParts,
     APP, Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
     ImageUpload, Cropper, autoCrop, checkFile, Spark, Ring, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
