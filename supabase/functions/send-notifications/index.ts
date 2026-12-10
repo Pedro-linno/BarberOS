@@ -38,7 +38,7 @@ function copy(kind: string, c: Record<string, string>) {
     barber_rescheduled: ['Horário reagendado', `${c.client} mudou para ${c.when}.`],
     barber_upcoming: ['Próximo atendimento', `${c.client} · ${c.service} às ${c.time}.`]
   };
-  const [title, body] = m[kind] || ['Barber OS', 'Você tem uma atualização.'];
+  const [title, body] = m[kind] || ['AgendCort', 'Você tem uma atualização.'];
   return { title, body };
 }
 

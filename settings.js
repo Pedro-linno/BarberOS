@@ -5,10 +5,10 @@
   const { html, useState, useEffect, useMemo, Icon, Avatar, Empty, Sheet, Confirm, Input, Textarea, Select, PhoneInput, Switch, Seg, ImageUpload,
     useStore, toast, fail, copyText, haptic, today, longDate, shortDate, initials, WD, WDL, publicUrl } = window.UI;
 
-  const ACCENTS = ['#C39A70', '#B8875A', '#A9B4A0', '#8FA3BF', '#C98A7D', '#D8C9A8'];
+  const ACCENTS = ['#F9A21B', '#C39A70', '#B8875A', '#A9B4A0', '#8FA3BF', '#C98A7D', '#D8C9A8'];
 
   function MiniPreview({ p }) {
-    return html`<div class="mini" style=${`--acc:${p.accent || '#C39A70'}`} aria-label="Pré-visualização do perfil público">
+    return html`<div class="mini" style=${`--acc:${p.accent || '#F9A21B'}`} aria-label="Pré-visualização do perfil público">
       <div class="mb">${p.banner ? html`<img src=${p.banner} alt="" />` : html`<div class="banner-ph"><img src="img/logo-sm.webp" alt="" class="banner-logo" /></div>`}</div>
       ${p.avatar ? html`<img class="ma" src=${p.avatar} alt="" />` : html`<div class="ma">${initials(p.display_name || '?')}</div>`}
       <div style="padding:10px 16px 18px">
@@ -40,7 +40,7 @@
   /* ---------- Perfil público ---------- */
   function ProfileTab({ ctx }) {
     const pr = ctx.profile, me = ctx.mine, sh = ctx.shop;
-    const [f, setF] = useState({ display_name: me.display_name, specialty: me.specialty || '', bio: pr.bio || '', avatar: pr.avatar || '', banner: pr.banner || '', accent: pr.accent || '#C39A70', slug: pr.slug, welcome: pr.welcome || '',
+    const [f, setF] = useState({ display_name: me.display_name, specialty: me.specialty || '', bio: pr.bio || '', avatar: pr.avatar || '', banner: pr.banner || '', accent: pr.accent || '#F9A21B', slug: pr.slug, welcome: pr.welcome || '',
       shop_name: sh.name, city: sh.city || '', address: sh.address || '', whatsapp: sh.whatsapp ? C.formatPhoneBR(sh.whatsapp) : '', instagram: sh.instagram || '', published: pr.published !== false });
     const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
     const slugErr = f.slug !== pr.slug ? C.slugError(f.slug, S.slugTaken(f.slug, me.id) ? [f.slug] : []) : null;
@@ -252,7 +252,7 @@
       </div>
       <div class="row g8 wrap"><button class="btn sec" onClick=${() => { S.signOut(); location.hash = '#entrar'; }}><${Icon} n="log-out" s="s" />Sair</button>
         <button class="btn dan" onClick=${() => setDel(true)}><${Icon} n="trash-2" s="s" />Excluir conta</button></div>
-      ${del && html`<${Confirm} title="Excluir conta?" text="Sua barbearia, serviços, agenda, clientes e pagamentos serão apagados deste navegador. Não dá para desfazer." okLabel="Excluir tudo" danger onOk=${async () => { location.hash = '#landing'; await S.deleteAccount(); }} onClose=${() => setDel(false)} />`}
+      ${del && html`<${Confirm} title="Excluir conta?" text="Sua barbearia, serviços, agenda, clientes e pagamentos serão apagados deste navegador. Não dá para desfazer." okLabel="Excluir tudo" danger onOk=${async () => { window.__bye = true; location.hash = '#landing'; await S.deleteAccount(); }} onClose=${() => setDel(false)} />`}
     </div>`;
   }
 

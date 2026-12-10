@@ -255,7 +255,7 @@
       if (!user) return null;
       if (!cache || !cache.shop) return { user, shop: null };
       const mine = cache.pros.find((p) => p.user_id === user.id) || cache.pros[0];
-      return { user, role: cache.role, shop: cache.shop, pros: cache.pros, mine, profile: cache.profiles.find((p) => p.professional_id === mine.id) || { slug: '', accent: '#C39A70' } };
+      return { user, role: cache.role, shop: cache.shop, pros: cache.pros, mine, profile: cache.profiles.find((p) => p.professional_id === mine.id) || { slug: '', accent: '#F9A21B' } };
     },
     rows(table) { return (cache && cache[table]) || []; },
     slugTaken(slug, exceptProf) {
@@ -278,7 +278,7 @@
         q(sb.from('shops').update({ address: input.address || null, instagram: input.instagram || null }).eq('id', sid)),
         q(sb.from('professionals').update({ specialty: input.specialty || null }).eq('id', pid)),
         q(sb.from('public_profiles').update({ bio: input.bio || null, avatar_url: avatar || null, banner_url: banner || null }).eq('professional_id', pid)),
-        q(sb.from('notifications').insert({ shop_id: sid, kind: 'system', title: 'Bem-vindo ao Barber OS', body: 'Cadastre seus serviços e compartilhe seu link para receber reservas.' }))
+        q(sb.from('notifications').insert({ shop_id: sid, kind: 'system', title: 'Bem-vindo ao AgendCort', body: 'Cadastre seus serviços e compartilhe seu link para receber reservas.' }))
       ]);
       await loadShop();
       return { shop: cache.shop };
@@ -319,7 +319,7 @@
       const e = C.slugError(slug, Store.slugTaken(slug) ? [slug] : []); if (e) throw err(e);
       const owner = cache.pros[0]; const id = uid();
       const prof = { id, shop_id: shopId, user_id: null, display_name: name.trim(), specialty: specialty || '', active: true, sort: cache.pros.length, schedule: JSON.parse(JSON.stringify(owner.schedule)) };
-      cache.pros.push(prof); cache.profiles.push({ professional_id: id, shop_id: shopId, slug, bio: '', avatar: '', banner: '', accent: '#C39A70', published: true, welcome: '' }); emit('local');
+      cache.pros.push(prof); cache.profiles.push({ professional_id: id, shop_id: shopId, slug, bio: '', avatar: '', banner: '', accent: '#F9A21B', published: true, welcome: '' }); emit('local');
       bg((async () => {
         await q(sb.from('professionals').insert({ id, shop_id: shopId, display_name: prof.display_name, specialty: prof.specialty || null, sort: prof.sort, step_min: owner.schedule.stepMin, buffer_min: owner.schedule.bufferMin, min_advance_min: owner.schedule.minAdvanceMin }));
         await q(sb.from('public_profiles').insert({ professional_id: id, shop_id: shopId, slug }));

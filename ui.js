@@ -54,13 +54,16 @@
   function Icon({ n, s, cls = '' }) {
     return html`<svg class=${'ic ' + (s || '') + ' ' + cls} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: (window.ICONS[n] || '') }}></svg>`;
   }
-  /* Logo oficial (PNG com fundo transparente, enviado pelo cliente). Versão leve para tamanhos pequenos. */
-  function Logo({ h = 44, alt = 'Barber OS' }) {
-    const w = Math.round(h * 1.11);
-    return html`<img class="logo" src=${h <= 64 ? 'img/logo-sm.webp' : 'img/logo.webp'} width=${w} height=${h} alt=${alt} decoding="async" />`;
+  /* Logo oficial AgendCort. Grande (80px+): logo completa com slogan. Pequena: símbolo + nome em texto,
+     para continuar legível em barras e cabeçalhos. */
+  const APP = 'AgendCort';
+  function Logo({ h = 44, alt = APP }) {
+    if (h >= 80) { const w = Math.round(h * 1.469); return html`<img class="logo" src=${h <= 150 ? 'img/logo-sm.webp' : 'img/logo.webp'} width=${w} height=${h} alt=${alt} decoding="async" />`; }
+    const mh = Math.round(h * 0.92), mw = Math.round(mh * 1.3);
+    return html`<span class="logo-c" role="img" aria-label=${alt} style=${`--lh:${h}px`}><img class="logo mark" src="img/logo-mark.webp" width=${mw} height=${mh} alt="" decoding="async" /><span class="wm" aria-hidden="true">Agend<b>Cort</b></span></span>`;
   }
   function Brand({ href = '#inicio', h = 44 }) {
-    return html`<a class="brand" href=${href} aria-label="Barber OS — início"><${Logo} h=${h} alt="Barber OS" /></a>`;
+    return html`<a class="brand" href=${href} aria-label=${APP + ' — início'}><${Logo} h=${h} /></a>`;
   }
 
   /* ---------- Avatar ---------- */
@@ -400,7 +403,7 @@
   window.UI = {
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
     WD, WDL, MON, CFG, pushReady, pushSupported, isIOS, isStandalone, subscribePush, currentPush, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, PREVIEW_MSG, dParts,
-    Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
+    APP, Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
     ImageUpload, Cropper, autoCrop, checkFile, Spark, Ring, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
 })();

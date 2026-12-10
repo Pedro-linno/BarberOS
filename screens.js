@@ -257,7 +257,7 @@
         <b>Registrar pagamento</b>
         <${Input} label="Valor recebido (R$)" inputmode="decimal" value=${amount} onInput=${setAmount} />
         <${Seg} label="Forma de pagamento" value=${method} onChange=${setMethod} options=${[{ value: 'pix', label: 'PIX' }, { value: 'dinheiro', label: 'Dinheiro' }, { value: 'cartao', label: 'Cartão' }]} />
-        <p class="hint" style="margin:0">Registro manual: o Barber OS não processa pagamentos.</p>
+        <p class="hint" style="margin:0">Registro manual: o AgendCort não processa pagamentos.</p>
         <div class="row g8"><button class="btn sec" onClick=${() => setMode(null)}>Voltar</button><button class="btn pri grow" onClick=${() => act(() => { S.addPayment(a.id, { amount_cents: C.parseBRL(amount), method }); setMode(null); }, 'Atendimento concluído')}>Confirmar recebimento</button></div></div>`}
 
       ${mode === 'move' && html`<div class="card pad stack-s" style="margin-top:16px;background:var(--bg2)">
@@ -554,8 +554,8 @@
             <div class="row g8"><${Icon} n="smartphone" cls="acc" /><b class="t3">Alertas no celular</b></div>
             <p class="mut sm" style="margin:0">Receba um aviso quando alguém reservar, cancelar ou reagendar, e 15 min antes de cada atendimento.</p>
             ${pushState === 'unsupported' ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Este navegador não suporta Web Push.</b> A central de notificações continua funcionando.</span></div>`
-              : pushState === 'preview' ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Push ativo no servidor.</b> Abra o Barber OS pelo endereço publicado (HTTPS) para ativar os alertas neste aparelho. Esta prévia não recebe push.</span></div>`
-              : pushState === 'ios' ? html`<div class="callout"><${Icon} n="info" s="s" /><span>No iPhone, toque em Compartilhar › <b>Adicionar à Tela de Início</b> (iOS 16.4+) e abra o Barber OS por lá para ativar.</span></div>`
+              : pushState === 'preview' ? html`<div class="callout"><${Icon} n="info" s="s" /><span><b>Push ativo no servidor.</b> Abra o AgendCort pelo endereço publicado (HTTPS) para ativar os alertas neste aparelho. Esta prévia não recebe push.</span></div>`
+              : pushState === 'ios' ? html`<div class="callout"><${Icon} n="info" s="s" /><span>No iPhone, toque em Compartilhar › <b>Adicionar à Tela de Início</b> (iOS 16.4+) e abra o AgendCort por lá para ativar.</span></div>`
               : pushState === 'loading' ? html`<div class="callout"><${Icon} n="hourglass" s="s" /><span>Preparando o envio no servidor… tente de novo em 1 minuto.</span></div>`
               : pushState === 'denied' ? html`<div class="callout"><${Icon} n="triangle-alert" s="s" /><span>Você bloqueou notificações para este site. Libere nas configurações do navegador e volte aqui.</span></div>`
               : pushState === 'on' ? html`<div class="callout ok"><${Icon} n="circle-check" s="s" /><span><b>Ativo neste aparelho.</b> Você recebe novas reservas, cancelamentos, reagendamentos e o aviso antes de cada atendimento.</span></div>

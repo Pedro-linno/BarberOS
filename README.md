@@ -1,4 +1,4 @@
-# Barber OS
+# AgendCort
 
 App web instalável (PWA) de agendamento para barbeiros e barbearias: painel, agenda em tempo real, catálogo de serviços, perfil público com link exclusivo, agendamento do cliente sem conta, clientes, financeiro e notificações.
 

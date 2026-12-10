@@ -49,9 +49,9 @@
   function Shell({ ctx, page, children, theme }) {
     const unread = S.rows('notifications', ctx.shop.id).filter((n) => !n.read_at).length;
     const pr = ctx.profile;
-    return html`<div class="shell" style=${`--acc:${pr.accent || '#C39A70'}`}>
+    return html`<div class="shell" style=${`--acc:${pr.accent || '#F9A21B'}`}>
       <aside class="side" aria-label="Navegação principal">
-        <div class="side-brand"><${Brand} h=${86} /></div>
+        <div class="side-brand"><${Brand} h=${46} /></div>
         ${GROUPS.map(([g, items]) => html`<div class="grp">${g}</div><nav>${items.map(([k, i, l]) => html`<a href=${'#' + k} aria-current=${page === k ? 'page' : null}><span class="nic"><${Icon} n=${i} s="s" /></span>${l}${k === 'notificacoes' && unread > 0 && html`<span class="cnt badge plain" style="background:var(--acc);color:var(--acc-ink)">${unread}</span>`}</a>`)}</nav>`)}
         <div class="foot">
           <a class="side-link row g8" href=${'#b-' + pr.slug} style="text-decoration:none"><${Avatar} src=${pr.avatar} name=${ctx.mine.display_name} cls="s" /><span class="grow" style="min-width:0"><b class="sm ellip" style="display:block">${ctx.mine.display_name}</b><span class="xs mut ellip" style="display:block">Ver minha página</span></span><${Icon} n="external-link" s="s" /></a>
@@ -90,7 +90,7 @@
       });
     }, []);
     if (!ready) return null;
-    const BOOT = html`<div class="boot" aria-busy="true" aria-label="Carregando"><img src="img/logo.webp" width="150" height="135" alt="Barber OS" /><div class="boot-bar"><i></i></div></div>`;
+    const BOOT = html`<div class="boot" aria-busy="true" aria-label="Carregando"><img src="img/logo-sm.webp" width="220" height="150" alt="AgendCort" /><div class="boot-bar"><i></i></div></div>`;
     const ctx = S.context();
     const go = (k) => { location.hash = '#' + k; };
     const open = (name, props) => setModal({ name, props });
@@ -102,17 +102,17 @@
     if (r.startsWith('b-')) return html`<${P.PublicProfile} slug=${r.slice(2)} viewer=${ctx} /><${Toasts} />`;
     if (r === 'reserva') return html`<${P.ManageBooking} /><${Toasts} />`;
     if (r === 'privacidade') return html`<${P.Privacy} />`;
-    if (S.loading && ['entrar', 'onboarding', ''].includes(r)) return BOOT;
+    if (S.loading && ['entrar', 'onboarding', '', 'landing'].includes(r)) return BOOT;
     if (r === 'entrar') return ctx ? (setTimeout(() => go(ctx.shop ? 'inicio' : 'onboarding')), null) : html`<${P.Login} /><${Toasts} />`;
     if (r === 'criar-conta') return html`<${P.Signup} /><${Toasts} />`;
     if (r === 'recuperar') return html`<${P.Recover} /><${Toasts} />`;
     if (r === 'onboarding') { if (!ctx) return (setTimeout(() => go('entrar')), null); if (ctx.shop) return (setTimeout(() => go('inicio')), null); return html`<${P.Onboarding} user=${ctx.user} /><${Toasts} />`; }
-    if (r === '' || r === 'landing') { if (r === '' && ctx && ctx.shop) return (setTimeout(() => go('inicio')), null); return html`<${P.Landing} /><${Toasts} />`; }
+    if (r === '' || r === 'landing') { if (ctx && ctx.shop && !window.__bye) return (setTimeout(() => go('inicio')), null); return html`<${P.Landing} /><${Toasts} />`; }
     if (!PRIVATE.includes(r)) return html`<${P.NotFound} />`;
 
     // rotas privadas
     if (S.loading) return BOOT;
-    if (!ctx) { setTimeout(() => go('entrar')); return null; }
+    if (!ctx) { setTimeout(() => go(window.__bye ? 'landing' : 'entrar')); return null; }
     if (!ctx.shop) { setTimeout(() => go('onboarding')); return null; }
     const props = { ctx, open, go };
     const screen = {

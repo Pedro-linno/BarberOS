@@ -36,11 +36,11 @@
           <div class="phone"><div class="phone-notch"></div><div class="phone-in" style="padding:46px 16px 16px;font-size:12px">
             <div class="row between"><div class="row g8"><img src="img/avatar.jpg" style="width:30px;height:30px;border-radius:50%;object-fit:cover" alt="" /><b style="font-family:Manrope,Inter,sans-serif;font-size:15px">Bom dia, Marcos</b></div><${Icon} n="bell" s="s" /></div>
             <div style="margin-top:14px;padding:12px;border-radius:14px;background:#1B1D20;border:1px solid rgba(245,242,236,.08)">
-              <div class="row between"><b style="font-size:12px">Próximo atendimento</b><span style="font-size:10px;font-weight:700;color:#C39A70;background:rgba(195,154,112,.15);padding:3px 7px;border-radius:9px">em 19 min</span></div>
+              <div class="row between"><b style="font-size:12px">Próximo atendimento</b><span style="font-size:10px;font-weight:700;color:#F9A21B;background:rgba(195,154,112,.15);padding:3px 7px;border-radius:9px">em 19 min</span></div>
               <div class="row" style="margin-top:10px;gap:10px"><img src="img/svc-classico.jpg" style="width:44px;height:44px;border-radius:10px;object-fit:cover" alt="" /><div><b style="font-size:13px">Lucas S.</b><div style="color:rgba(245,242,236,.6)">Corte clássico · 10:00</div></div></div></div>
             <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px">${[['6', 'Agendam.'], ['R$ 435', 'Recebido'], ['R$ 72', 'Ticket']].map(([v, l]) => html`<div style="padding:10px;border-radius:12px;background:#1B1D20;border:1px solid rgba(245,242,236,.08)"><b style="font-family:Manrope,Inter,sans-serif;font-size:14px">${v}</b><div style="color:rgba(245,242,236,.55);font-size:10px">${l}</div></div>`)}</div>
             <div style="margin-top:10px;padding:12px;border-radius:14px;background:#1B1D20;border:1px solid rgba(245,242,236,.08)"><b>Semana</b>
-              <div class="row" style="align-items:flex-end;gap:7px;height:84px;margin-top:8px">${bars.map((b, i) => html`<div style=${`flex:1;height:${b}%;border-radius:5px;background:${i === 5 ? '#C39A70' : 'rgba(195,154,112,.45)'}`}></div>`)}</div></div>
+              <div class="row" style="align-items:flex-end;gap:7px;height:84px;margin-top:8px">${bars.map((b, i) => html`<div style=${`flex:1;height:${b}%;border-radius:5px;background:${i === 5 ? '#F9A21B' : 'rgba(195,154,112,.45)'}`}></div>`)}</div></div>
             ${[['09:00', 'Rafael M.', 'Corte clássico'], ['10:00', 'João P.', 'Corte + barba'], ['11:00', '', 'Horário disponível']].map(([t, n, s]) => html`<div class="row" style="margin-top:8px;padding:10px;border-radius:12px;${n ? 'background:#1B1D20' : 'border:1px dashed rgba(245,242,236,.16)'}"><b style="font-family:Manrope,Inter,sans-serif;width:40px">${t}</b><span style=${n ? '' : 'color:rgba(245,242,236,.5)'}>${n ? html`<b>${n}</b> · ` : ''}${s}</span></div>`)}
           </div></div>
           <p class="xs mut2" style="text-align:center;margin-top:14px">Ilustração da tela inicial</p>
@@ -53,19 +53,19 @@
            ['chart-column', 'Faturamento de verdade', 'Recebido, previsto e ticket médio vindos da sua agenda. Cancelamento não vira receita.']]
           .map(([i, t, d]) => html`<div class="card"><span class="fi"><${Icon} n=${i} /></span><h3 class="t3">${t}</h3><p>${d}</p></div>`)}
       </section>
-      <footer class="land-nav sm mut" style="padding-bottom:32px"><span>© ${new Date().getFullYear()} Barber OS</span><a href="#privacidade">Privacidade</a></footer>
+      <footer class="land-nav sm mut" style="padding-bottom:32px"><span>© ${new Date().getFullYear()} AgendCort</span><a href="#privacidade">Privacidade</a></footer>
     </div>`;
   }
 
   /* =================================================================== AUTH */
   function AuthShell({ title, sub, children, foot }) {
     return html`<div class="auth2"><aside class="auth-art" aria-hidden="true">
-      <${Brand} href="#landing" h=${84} />
+      <${Brand} href="#landing" h=${150} />
       <div><h2>Sua cadeira cheia. Sua agenda em ordem.</h2>
         <ul>${['Link próprio para o cliente agendar', 'Horários calculados pela duração do corte', 'Faturamento do dia em tempo real'].map((l) => html`<li><${Icon} n="circle-check" s="s" />${l}</li>`)}</ul></div>
-      <span class="xs" style="opacity:.6">© ${new Date().getFullYear()} Barber OS</span>
+      <span class="xs" style="opacity:.6">© ${new Date().getFullYear()} AgendCort</span>
     </aside><div class="auth fadein"><div class="auth-box">
-      <div class="auth-logo" style="margin-bottom:24px"><${Brand} href="#landing" h=${96} /></div>
+      <div class="auth-logo" style="margin-bottom:24px"><${Brand} href="#landing" h=${120} /></div>
       <h1 class="t1">${title}</h1>${sub && html`<p class="mut" style="margin:8px 0 0">${sub}</p>`}
       <div class="card pad-l" style="margin-top:22px">${children}</div>
       ${foot && html`<p class="sm mut" style="text-align:center;margin-top:18px">${foot}</p>`}
@@ -81,6 +81,7 @@
         <${Input} label="Senha" type="password" autocomplete="current-password" value=${f.password} onInput=${(v) => setF({ ...f, password: v })} />
         ${e && html`<p class="err" role="alert" style="margin:0">${e}</p>`}
         <button class="btn pri lg block" disabled=${busy}>${busy ? html`<span class="spin"></span>` : 'Entrar'}</button>
+        <p class="xs mut2 row g8" style="justify-content:center;margin:0"><${Icon} n="lock" s="s" />Você continua conectado neste aparelho até tocar em Sair.</p>
         <a class="sm mut" href="#recuperar" style="text-align:center;display:block">Esqueci minha senha</a>
       </form>
       <div class="callout" style="margin-top:18px;align-items:center"><${Icon} n="user" s="s" /><span class="grow">Conta de teste<br/><span class="kbd">${S.testAccount.email}</span> · <span class="kbd">${S.testAccount.password}</span></span>
@@ -178,12 +179,12 @@
     useStore(); useNow(60000);
     const page = S.publicPage(slug);
     const [flow, setFlow] = useState(null);
-    useEffect(() => { if (page) document.title = `${page.prof.display_name} · Agende seu horário`; return () => { document.title = 'Barber OS'; }; }, [slug, !!page]);
+    useEffect(() => { if (page) document.title = `${page.prof.display_name} · Agende seu horário`; return () => { document.title = 'AgendCort'; }; }, [slug, !!page]);
     if (page === undefined) return html`<div class="pub"><div class="pub-wrap"><div class="skel" style="height:280px;border-radius:0"></div><div style="padding:0 20px;margin-top:-56px" class="stack"><div class="skel" style="width:112px;height:112px;border-radius:50%"></div><div class="skel" style="height:36px;width:60%"></div><div class="skel" style="height:18px;width:40%"></div><div class="skel" style="height:80px"></div></div></div></div>`;
     if (!page) return html`<${NotFound} text="Esse link não existe ou a página foi pausada pelo barbeiro." />`;
     const { prof, profile, shop, services, team, gallery } = page;
     const tz = shop.timezone, t = today(tz);
-    const accent = profile.accent || '#C39A70';
+    const accent = profile.accent || '#F9A21B';
     const minSvc = services.reduce((m, s) => (!m || s.duration_min < m.duration_min ? s : m), null);
     const nextFree = minSvc && S.nextFree(prof.id, minSvc.id, t);
     const isOwner = viewer && viewer.shop && viewer.shop.id === shop.id;
@@ -211,7 +212,7 @@
           ${profile.bio && html`<p style="margin:16px 0 0;font-size:16px;line-height:1.6;max-width:60ch">${profile.bio}</p>`}
           <div class="row g8 wrap" style="margin-top:20px">
             <button class="btn pri lg" onClick=${() => setFlow({})} disabled=${!services.length}><${Icon} n="calendar" s="s" />Agendar horário</button>
-            ${shop.whatsapp && html`<a class="btn sec lg" href=${waLink(shop.whatsapp, `Olá ${firstName(prof.display_name)}! Vi sua página no Barber OS.`)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />WhatsApp</a>`}
+            ${shop.whatsapp && html`<a class="btn sec lg" href=${waLink(shop.whatsapp, `Olá ${firstName(prof.display_name)}! Vi sua página no AgendCort.`)} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />WhatsApp</a>`}
           </div>
           <div class="row g8" style="margin-top:12px"><span class="kbd grow ellip" style="padding:10px 12px">${publicUrl(slug)}</span><button class="btn sec sm" onClick=${() => window.UI.copyLink(slug)}><${Icon} n="copy" s="s" />Copiar link</button></div>
         </div>
@@ -233,7 +234,7 @@
           ${shop.instagram && html`<div class="row"><${Icon} n="instagram" cls="acc" /><a href=${'https://instagram.com/' + shop.instagram} target="_blank" rel="noopener">@${shop.instagram}</a></div>`}
           ${shop.whatsapp && html`<div class="row"><${Icon} n="phone" cls="acc" /><span class="num">${C.formatPhoneBR(shop.whatsapp)}</span></div>`}
         </div></section>
-        <p class="xs mut2" style="text-align:center;margin:36px 0 0">Agendamento por <a href="#landing">Barber OS</a> · <a href="#privacidade">Privacidade</a> · <a href="#reserva">Minhas reservas</a></p>
+        <p class="xs mut2" style="text-align:center;margin:36px 0 0">Agendamento por <a href="#landing">AgendCort</a> · <a href="#privacidade">Privacidade</a> · <a href="#reserva">Minhas reservas</a></p>
       </div>
       ${services.length > 0 && !flow && html`<div class="cta-bar"><button class="btn pri lg" onClick=${() => setFlow({})}><${Icon} n="calendar" s="s" />Agendar horário${nextFree ? html`<span style="font-weight:500;opacity:.8"> · ${relDay(nextFree.ymd, tz).toLowerCase()} ${nextFree.slot.label}</span>` : ''}</button></div>`}
       ${flow && html`<${BookingFlow} page=${page} initial=${flow} onClose=${() => setFlow(null)} />`}
@@ -290,7 +291,7 @@
     };
     if (done) return html`<div class="flow" role="dialog" aria-modal="true" aria-label="Reserva confirmada"><div class="flow-in"><${Receipt} r=${done} svc=${svc} prof=${prof} shop=${shop} onClose=${onClose} /></div></div>`;
     const pct = ((step + 1) / order.length) * 100;
-    return html`<div class="flow" role="dialog" aria-modal="true" aria-label="Agendar horário" style=${`--acc:${profile.accent || '#C39A70'}`}>
+    return html`<div class="flow" role="dialog" aria-modal="true" aria-label="Agendar horário" style=${`--acc:${profile.accent || '#F9A21B'}`}>
       <div class="flow-in">
         <div class="row between"><button class="ibtn" aria-label=${step ? 'Voltar' : 'Fechar'} onClick=${() => (step ? go(step - 1) : onClose())}><${Icon} n=${step ? 'chevron-left' : 'x'} /></button>
           <span class="row g8"><${Avatar} src=${profile.avatar} name=${page.prof.display_name} cls="s" /><b class="sm">${shop.name}</b></span><span style="width:44px"></span></div>
@@ -358,7 +359,7 @@
     const lookup = async (tk) => { setBusy(true); try { const r = await S.findBooking(tk); if (!r) { toast('Código não encontrado', 'bad'); } else { setToken(tk); setB(r); } } finally { setBusy(false); } };
     useEffect(() => { if (b && S.mode === 'local') S.findBooking(token).then((r) => r && setB(r)); }, [S.version()]);
     if (!b) return html`<div class="auth fadein"><div class="auth-box">
-      <div style="margin-bottom:24px"><${Brand} href="#landing" h=${96} /></div>
+      <div style="margin-bottom:24px"><${Brand} href="#landing" h=${120} /></div>
       <h1 class="t1">Minha reserva</h1><p class="mut" style="margin:8px 0 22px">Use o código que apareceu na confirmação.</p>
       <form class="card pad-l stack" onSubmit=${(e) => { e.preventDefault(); lookup(token.trim()); }}>
         <${Input} label="Código de gerenciamento" value=${token} onInput=${setToken} autocomplete="off" spellcheck="false" />
@@ -369,7 +370,7 @@
     const canC = C.clientCanChange(b, p, 'cancel'), canR = C.clientCanChange(b, p, 'reschedule');
     const slots = mode === 'move' && date ? S.slots(b.professional.id, b.service.id, date, { ignoreId: b.id, token }) : [];
     const doMove = async () => { setBusy(true); try { setB(await S.rescheduleBooking(token, slot)); setMode(null); setSlot(null); toast('Horário alterado'); haptic(); } catch (e) { fail(e); } finally { setBusy(false); } };
-    return html`<div class="auth fadein" style=${`--acc:${(b.profile || {}).accent || '#C39A70'}`}><div class="auth-box">
+    return html`<div class="auth fadein" style=${`--acc:${(b.profile || {}).accent || '#F9A21B'}`}><div class="auth-box">
       <div class="row between" style="margin-bottom:22px"><${Brand} href="#landing" h=${56} /><button class="btn ghost sm" onClick=${() => { setB(null); setToken(''); }}>Outra reserva</button></div>
       <div class="receipt"><div class="top" style="text-align:left"><span class=${'badge ' + b.status}>${C.STATUS_LABEL[b.status]}</span><h1 class="t1" style="margin-top:12px">${b.service.name}</h1><p class="mut" style="margin:6px 0 0">Olá, ${b.client_first_name}.</p></div>
         <dl class="kv"><dt>Quando</dt><dd class="num" style="text-transform:capitalize">${relDay(C.ymdOf(b.start_at, tz), tz)}, ${C.hmOf(b.start_at, tz)}</dd><dt>Com</dt><dd>${b.professional.display_name}</dd><dt>Onde</dt><dd>${b.shop.address || b.shop.name}</dd><dt>Valor</dt><dd class="num">${C.fmtBRL(b.price_cents)}</dd><dt>Código</dt><dd class="num">${b.code}</dd></dl></div>
@@ -389,8 +390,8 @@
   /* =================================================================== PRIVACIDADE / 404 */
   function Privacy() {
     return html`<div class="auth fadein" style="place-items:start center"><div style="max-width:680px;padding:24px 0 60px">
-      <div style="margin-bottom:24px"><${Brand} href="#landing" h=${96} /></div>
-      <h1 class="t1">Privacidade</h1><p class="mut">Como o Barber OS trata dados pessoais, em linha com a LGPD (Lei 13.709/2018).</p>
+      <div style="margin-bottom:24px"><${Brand} href="#landing" h=${120} /></div>
+      <h1 class="t1">Privacidade</h1><p class="mut">Como o AgendCort trata dados pessoais, em linha com a LGPD (Lei 13.709/2018).</p>
       <div class="stack" style="margin-top:24px;line-height:1.65">
         ${[['O que coletamos', 'Do barbeiro: nome, e-mail, dados públicos do perfil e da barbearia. Do cliente: apenas nome e telefone, para identificar o atendimento e permitir contato. Não pedimos CPF, endereço do cliente nem cadastro com senha.'],
            ['Para que usamos', 'Exclusivamente para agendar, lembrar e gerenciar atendimentos e para os relatórios do próprio barbeiro. Não vendemos nem compartilhamos dados com terceiros para marketing.'],

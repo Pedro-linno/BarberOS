@@ -18,7 +18,9 @@
   const TABLES = ['users', 'shops', 'members', 'professionals', 'profiles', 'gallery', 'services', 'blocks', 'clients', 'appointments', 'payments', 'notifications', 'jobs'];
   const empty = () => { const d = { v: 1 }; for (const t of TABLES) d[t] = []; return d; };
   function load() {
-    try { const s = raw.get(KEY); if (!s) return empty(); const d = JSON.parse(s); for (const t of TABLES) d[t] = d[t] || []; return d; }
+    try { const s = raw.get(KEY); if (!s) return empty(); const d = JSON.parse(s); for (const t of TABLES) d[t] = d[t] || [];
+      if (!d.brand2) { d.brand2 = 1; (d.profiles || []).forEach((p) => { if (!p.accent || p.accent.toUpperCase() === '#C39A70') p.accent = '#F9A21B'; }); } // nova marca AgendCort
+      return d; }
     catch (e) { return empty(); }
   }
   let db = load();
@@ -151,8 +153,8 @@
       const shop = { id: uid(), name: input.shopName.trim(), city: input.city || '', address: input.address || '', whatsapp: input.whatsapp || '', instagram: input.instagram || '', timezone: C.DEFAULT_TZ, policy: defaultPolicy(), demo: !!input.demo, created_at: nowIso() };
       const prof = { id: uid(), shop_id: shop.id, user_id: u.id, display_name: input.displayName.trim(), specialty: input.specialty || '', active: true, sort: 0, schedule: defaultSchedule() };
       db.shops.push(shop); db.members.push({ shop_id: shop.id, user_id: u.id, role: 'owner' }); db.professionals.push(prof);
-      db.profiles.push({ professional_id: prof.id, shop_id: shop.id, slug: input.slug, bio: input.bio || '', avatar: input.avatar || '', banner: input.banner || '', accent: '#C39A70', published: true, welcome: input.welcome || '' });
-      if (!input.demo) db.notifications.push({ id: uid(), shop_id: shop.id, kind: 'system', title: 'Bem-vindo ao Barber OS', body: 'Cadastre seus serviços e compartilhe seu link para receber reservas.', created_at: nowIso(), read_at: null });
+      db.profiles.push({ professional_id: prof.id, shop_id: shop.id, slug: input.slug, bio: input.bio || '', avatar: input.avatar || '', banner: input.banner || '', accent: '#F9A21B', published: true, welcome: input.welcome || '' });
+      if (!input.demo) db.notifications.push({ id: uid(), shop_id: shop.id, kind: 'system', title: 'Bem-vindo ao AgendCort', body: 'Cadastre seus serviços e compartilhe seu link para receber reservas.', created_at: nowIso(), read_at: null });
       commit(); return { shop, prof };
     },
     updateShop(shopId, patch) { requireMember(shopId); Object.assign(db.shops.find((s) => s.id === shopId), patch); commit(); },
@@ -168,7 +170,7 @@
       const owner = db.professionals.find((p) => p.shop_id === shopId);
       const prof = { id: uid(), shop_id: shopId, user_id: null, display_name: name.trim(), specialty: specialty || '', active: true, sort: db.professionals.filter((p) => p.shop_id === shopId).length, schedule: JSON.parse(JSON.stringify(owner ? owner.schedule : defaultSchedule())) };
       db.professionals.push(prof);
-      db.profiles.push({ professional_id: prof.id, shop_id: shopId, slug, bio: '', avatar: '', banner: '', accent: '#C39A70', published: true });
+      db.profiles.push({ professional_id: prof.id, shop_id: shopId, slug, bio: '', avatar: '', banner: '', accent: '#F9A21B', published: true });
       commit(); return prof;
     },
 
@@ -417,6 +419,47 @@
   }
   const testReady = (window.UI_SKIP_TEST ? Promise.resolve() : seedDemo(TEST)).catch((e) => console.error('conta de teste', e));
   Store.testAccount = { email: TEST.email, password: TEST.password };
+
+  /* ---------- Manter conectado ----------
+     O login fica salvo neste aparelho (localStorage). Quando o app roda como artefato do Claude, uma cópia
+     (só o e-mail da conta, nunca a senha) fica também no armazenamento pessoal do artefato: se o navegador
+     do celular limpar os dados ao fechar, ao abrir de novo o app entra direto. Sair apaga as duas cópias. */
+  const REM = 'barberos:remember';
+  const wait = (ms) => new Promise((r) => setTimeout(() => r(null), ms));
+  const remDoc = (async () => {
+    try {
+      if (!window.claude || typeof window.claude.use !== 'function') return null;
+      const [dbc, usr] = await Promise.race([Promise.all([window.claude.use('db'), window.claude.use('user')]), wait(8000).then(() => [])]);
+      if (!dbc || !usr) return null;
+      const id = await usr.id(); if (!id) return null;
+      return dbc.collection('data/users/' + id).doc('login');
+    } catch (e) { return null; }
+  })();
+  const remember = (email) => { raw.set(REM, email); remDoc.then((d) => d && d.set({ email, at: nowIso() })).catch(() => {}); };
+  const forget = () => { raw.del(REM); remDoc.then((d) => d && d.delete()).catch(() => {}); };
+  const _signIn = Store.signIn, _signUp = Store.signUp, _signOut = Store.signOut, _del = Store.deleteAccount;
+  Store.signIn = async (a) => { const u = await _signIn(a); remember(u.email); return u; };
+  Store.signUp = async (a) => { const u = await _signUp(a); remember(u.email); return u; };
+  Store.signOut = () => { forget(); _signOut(); };
+  Store.deleteAccount = () => { forget(); _del(); };
+  async function restore() {
+    await testReady;
+    if (session()) return remember(me().email); // mantém a cópia em dia
+    let email = raw.get(REM);
+    if (!email) {
+      const d = await Promise.race([remDoc, wait(3500)]);
+      if (d) { try { const s = await Promise.race([d.get(), wait(3500)]); if (s && s.exists) email = (s.data() || {}).email; } catch (e) {} }
+    }
+    if (!email || session()) return;
+    db = load();
+    const u = db.users.find((x) => x.email === email);
+    if (u) { raw.set(SESSION, u.id); raw.set(REM, email); } else forget();
+  }
+  let isDemo = false; try { isDemo = sessionStorage.getItem(DEMO_FLAG) === 'demo'; } catch (e) {}
+  if (!isDemo && !session()) {
+    Store.loading = true;
+    Store.ready = restore().catch(() => {}).finally(() => { Store.loading = false; emit('auth'); });
+  } else if (!isDemo) restore().catch(() => {});
 
   window.LocalStore = Store;
 })();

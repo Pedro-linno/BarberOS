@@ -10,8 +10,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
 });
 self.addEventListener('push', (e) => {
-  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'Barber OS', body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Barber OS', {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'AgendCort', body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'AgendCort', {
     body: d.body || '', tag: d.tag, renotify: false, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: d.url || './' }
   }));
 });
