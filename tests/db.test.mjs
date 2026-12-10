@@ -35,6 +35,20 @@ test('migração aplica', async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000006_finance_by_payment_date.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000007_review_fixes.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261209000008_performance.sql', import.meta.url), 'utf8'));
+  // migrações de push/segurança: stubs mínimos de pg_net e pg_cron (só existem no Supabase)
+  await db.exec(`
+    create schema if not exists net; create schema if not exists cron;
+    create table net.calls (url text, at timestamptz default now());
+    create function net.http_post(url text, headers jsonb default '{}', body jsonb default '{}', timeout_milliseconds int default 1000) returns bigint
+      language sql as $$ insert into net.calls (url) values (url) returning 1::bigint $$;
+    create table cron.job (jobname text primary key, schedule text, command text);
+    create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n, s, c) on conflict (jobname) do update set schedule = excluded.schedule returning 1::bigint $$;
+    create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname = n returning true $$;
+    grant usage on schema net, cron to public;
+  `);
+  const strip = (f) => readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8').replace(/^create extension.*$/gim, '');
+  for (const f of ['20261209000009_push.sql', '20261209000010_service_role_grants.sql', '20261209000011_push_subs_scope.sql', '20261210000012_brand_agendcort.sql', '20261210000013_hardening_2.sql'])
+    await db.exec(strip(f));
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'joao@x.com', '{"full_name":"João Silva"}'), ($2, 'ana@y.com', '{}')`, [U1, U2]);
   assert.equal((await one(`select full_name from profiles where id = $1`, [U1])).full_name, 'João Silva');
 });
@@ -180,4 +194,59 @@ test('página pausada não mostra horários; reserva não renomeia cliente', asy
   const n = (await as('anon', null, () => one(`select count(*)::int n from get_slots_range($1, $2, $3::date, 7)`, [prof1, svc1, day]))).n;
   assert.equal(n, 0);
   await db.query(`update public_profiles set published = true where professional_id = $1`, [prof1]);
+});
+
+const hdr = (ip) => db.query(`select set_config('request.headers', $1, false)`, [JSON.stringify({ 'x-forwarded-for': ip })]);
+const at = (hhmm, d = day) => one(`select ($1::date + $2::time) at time zone 'America/Sao_Paulo' as s`, [d, hhmm]).then((r) => r.s);
+
+test('checkup: anti-spam de reservas (IP e telefone) e limite de reagendamento', async () => {
+  await db.query(`update public_profiles set published = true where shop_id = $1`, [shop1]);
+  await db.query(`update shops set allow_client_cancel = true, allow_client_reschedule = true, cancel_min_hours = 0, reschedule_min_hours = 0 where id = $1`, [shop1]);
+  // dia livre, uma semana depois
+  const d2 = (await one(`select ($1::date + 7)::text d`, [day])).d;
+  await db.query(`delete from rate_limits`);
+  // mesmo telefone: no máximo 3 horários futuros
+  await hdr('10.0.0.1');
+  const toks = [];
+  for (const h of ['09:00', '10:00', '11:00']) { const st = await at(h, d2); toks.push((await as('anon', null, () => one(`select book_appointment($1,$2,$3,'Spam Teste','+5511955550000') r`, [prof1, svc1, st]))).r.token); }
+  // (as() recebe promessa; resolve aqui)
+  { const st = await at('14:00', d2); await assert.rejects(as('anon', null, () => db.query(`select book_appointment($1,$2,$3,'Spam Teste','+5511955550000')`, [prof1, svc1, st])), /too_many_bookings/); }
+  // mesmo IP: no máximo 6 em 10 min (3 feitas + tentativa recusada acima já contou)
+  await assert.rejects((async () => { for (const [i, h] of ['15:00', '16:00', '17:00', '18:00'].entries())
+    { const st = await at(h, d2); await as('anon', null, () => db.query(`select book_appointment($1,$2,$3,'Outro Cliente','+55119555500${10 + i}')`, [prof1, svc1, st])); } })(), /rate_limited/);
+  // outro IP segue livre
+  await hdr('10.0.0.2');
+  { const st = await at('18:00', d2); await as('anon', null, () => db.query(`select book_appointment($1,$2,$3,'Cliente Novo','+5511955559999')`, [prof1, svc1, st])); }
+  // reagendar no máximo 3 vezes
+  const t = toks[0];
+  for (const h of ['13:00', '14:00', '09:00']) { const st = await at(h, d2); await as('anon', null, () => db.query(`select reschedule_booking($1,$2)`, [t, st])); }
+  { const st = await at('17:00', d2); await assert.rejects(as('anon', null, () => db.query(`select reschedule_booking($1,$2)`, [t, st])), /policy/); }
+  await db.query(`select set_config('request.headers', '', false)`);
+});
+
+test('checkup: janela de 90 dias, uma barbearia por conta, dados validados', async () => {
+  const far = (await one(`select (current_date + 120)::text d`)).d;
+  const n = await as('anon', null, () => db.query(`select * from get_available_slots($1,$2,$3)`, [prof1, svc1, far]));
+  assert.equal(n.rows.length, 0);
+  await assert.rejects(as('authenticated', U1, () => db.query(`select create_shop('Segunda', 'João', 'joao-dois')`)), /already_has_shop/);
+  await assert.rejects(as('authenticated', U1, () => db.query(`update shops set instagram = 'evil.com/x?y' where id = $1`, [shop1])), /instagram/);
+  await assert.rejects(as('authenticated', U1, () => db.query(`update public_profiles set banner_url = 'https://rastreador.example/pixel.gif' where shop_id = $1`, [shop1])), /banner_ok/);
+  await as('authenticated', U1, () => db.query(`update public_profiles set banner_url = 'https://yaumdvixwgygvcnaqpgm.supabase.co/storage/v1/object/public/media/${shop1}/banner/abc.webp' where shop_id = $1`, [shop1]));
+  await assert.rejects(as('authenticated', U1, () => db.query(`update shops set timezone = 'Lua/Base' where id = $1`, [shop1])), /invalid_timezone/);
+  // cadastro com e-mail curto não quebra
+  await db.query(`insert into auth.users (id, email) values ('33333333-3333-3333-3333-333333333333', 'a@b.co')`);
+  assert.equal((await one(`select full_name from profiles where id = '33333333-3333-3333-3333-333333333333'`)).full_name, 'Barbeiro');
+});
+
+test('checkup: push só aceita serviços de push oficiais', async () => {
+  const k = 'B' + 'x'.repeat(86), au = 'y'.repeat(22);
+  await assert.rejects(as('authenticated', U1, () => db.query(`select save_my_push('https://evil.com/x', $1, $2)`, [k, au])), /invalid_endpoint/);
+  await assert.rejects(as('authenticated', U1, () => db.query(`select save_my_push('https://169.254.169.254/latest', $1, $2)`, [k, au])), /invalid_endpoint/);
+  await as('authenticated', U1, () => db.query(`select save_my_push('https://fcm.googleapis.com/fcm/send/abc', $1, $2)`, [k, au]));
+  await as('authenticated', U1, () => db.query(`select request_test_push()`));
+  await assert.rejects(as('authenticated', U1, () => db.query(`select request_test_push()`)), /rate_limited/);
+  // anon e logados não leem a tabela de limites nem os segredos
+  await assert.rejects(as('anon', null, () => db.query(`select * from rate_limits`)), /permission denied/);
+  await assert.rejects(as('authenticated', U1, () => db.query(`select * from app_secrets`)), /permission denied/);
+  await assert.rejects(as('authenticated', U1, () => db.query(`truncate appointments`)), /permission denied|must be owner/);
 });

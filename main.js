@@ -133,6 +133,20 @@
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW não registrado:', e));
   }
   window.addEventListener('error', (e) => { console.error(e.error || e.message); });
-  try { const root = document.getElementById('root'); root.innerHTML = ''; preact.render(h(App), root); }
+  window.addEventListener('unhandledrejection', (e) => { console.error('Promise sem tratamento:', e.reason); });
+
+  /* Se uma tela quebrar, mostra um aviso com "Tentar de novo" em vez de deixar a página em branco. */
+  class Guard extends preact.Component {
+    constructor() { super(); this.state = { err: null }; }
+    componentDidCatch(err) { console.error(err); this.setState({ err }); }
+    render() {
+      if (!this.state.err) return this.props.children;
+      return html`<div class="auth"><div class="auth-box" style="text-align:center"><h1 class="t2">Algo deu errado nesta tela.</h1>
+        <p class="mut">Seus dados estão salvos. Toque abaixo para continuar.</p>
+        <div class="row g8" style="justify-content:center;margin-top:16px"><button class="btn pri" onClick=${() => { this.setState({ err: null }); }}>Tentar de novo</button>
+        <button class="btn sec" onClick=${() => { location.hash = '#inicio'; location.reload(); }}>Recarregar</button></div></div></div>`;
+    }
+  }
+  try { const root = document.getElementById('root'); root.innerHTML = ''; preact.render(h(Guard, null, h(App)), root); }
   catch (e) { console.error(e); document.getElementById('root').innerHTML = '<div class="auth"><div class="auth-box"><h1 class="t2">Não foi possível carregar.</h1><p class="mut">Atualize a página. Se persistir, limpe os dados do site.</p></div></div>'; }
 })();

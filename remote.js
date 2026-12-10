@@ -25,12 +25,21 @@
     slot_unavailable: 'Esse horário acabou de ser ocupado. Escolha outro.', invalid_phone: 'Telefone inválido. Use DDD + número.',
     invalid_name: 'Informe seu nome.', policy: 'Fora do prazo permitido pelo barbeiro. Fale com ele pelo WhatsApp.',
     locked: 'Esse agendamento não pode mais ser alterado.', not_found: 'Reserva não encontrada.',
-    unavailable: 'Serviço ou profissional indisponível.', not_authenticated: 'Sessão expirada. Entre de novo.'
+    unavailable: 'Serviço ou profissional indisponível.', not_authenticated: 'Sessão expirada. Entre de novo.',
+    rate_limited: 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.',
+    too_many_bookings: 'Este telefone já tem 3 horários marcados aqui. Cancele um para marcar outro.',
+    already_has_shop: 'Sua conta já tem uma barbearia.', invalid_timezone: 'Fuso horário inválido.',
+    invalid_endpoint: 'Este navegador não é compatível com as notificações.', too_many_devices: 'Limite de aparelhos para esta reserva atingido.',
+    shops_instagram_fmt: 'Instagram inválido: use só o nome do perfil, sem @ e sem link.',
+    _avatar_ok: 'Imagem inválida. Envie a foto de novo.', _banner_ok: 'Imagem inválida. Envie a foto de novo.', _photo_ok: 'Imagem inválida. Envie a foto de novo.', gallery_image_ok: 'Imagem inválida. Envie a foto de novo.',
+    _len: 'Texto muito longo. Encurte e tente de novo.', _check: 'Algum campo tem um valor inválido. Confira e tente de novo.'
   };
+  const HINTED = ['policy', 'rate_limited', 'too_many_bookings'];
   function friendly(e) {
     if (!e) return err('Erro desconhecido.');
     if (e.userMessage) return e;
     const m = e.message || String(e);
+    if (e.hint && HINTED.some((k) => m.includes(k))) return err(e.hint);
     for (const k in MSG) if (m.includes(k)) return err(MSG[k]);
     if (e.code === '23P01' || /appointments_no_overlap/.test(m)) return err('Já existe um atendimento nesse horário.');
     if (e.code === '23505' && /slug/.test(m)) return err('Esse link já está em uso.');

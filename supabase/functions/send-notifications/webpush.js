@@ -58,10 +58,16 @@ export async function vapidHeader(endpoint, subject, keys, ttlSec = 12 * 3600) {
 }
 
 /** Envia uma notificação. Retorna { status, ok, gone } — gone=true quando a inscrição expirou (404/410). */
+/** Só os serviços de push oficiais (Google/Chrome/Android, Mozilla, Microsoft, Apple). */
+const PUSH_HOST = /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com|web\.push\.apple\.com|[a-z0-9-]+\.push\.apple\.com)$/;
+export function endpointAllowed(endpoint) {
+  try { const u = new URL(endpoint); return u.protocol === 'https:' && !u.port && PUSH_HOST.test(u.hostname); } catch (e) { return false; }
+}
 export async function sendPush(sub, message, { keys, subject, ttl = 3600, urgency = 'normal' }) {
+  if (!endpointAllowed(sub.endpoint)) return { status: 0, ok: false, gone: true, error: 'endpoint não permitido' };
   const body = await encrypt(JSON.stringify(message), sub.p256dh, sub.auth);
   const res = await fetch(sub.endpoint, {
-    method: 'POST',
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
     headers: { Authorization: await vapidHeader(sub.endpoint, subject, keys), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(ttl), Urgency: urgency },
     body
   });

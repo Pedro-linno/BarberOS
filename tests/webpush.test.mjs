@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import ece from 'http_ece';
-import { generateVapidKeys, encrypt, vapidHeader, sendPush, b64u } from '../supabase/functions/send-notifications/webpush.js';
+import { generateVapidKeys, encrypt, vapidHeader, sendPush, b64u, endpointAllowed } from '../supabase/functions/send-notifications/webpush.js';
 
 function browserSub() {
   const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
@@ -34,7 +34,18 @@ test('VAPID: JWT ES256 válido para a origem do endpoint', async () => {
 test('sendPush: cabeçalhos corretos e inscrição expirada detectada', async () => {
   const keys = await generateVapidKeys(); const sub = browserSub(); let seen;
   globalThis.fetch = async (url, init) => { seen = { url, init }; return new Response('', { status: 410 }); };
-  const r = await sendPush({ endpoint: 'https://push.example/x', p256dh: sub.p256dh, auth: sub.auth }, { title: 't' }, { keys, subject: 'mailto:a@b.c' });
+  const r = await sendPush({ endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: sub.p256dh, auth: sub.auth }, { title: 't' }, { keys, subject: 'mailto:a@b.c' });
   assert.equal(seen.init.headers['Content-Encoding'], 'aes128gcm'); assert.ok(seen.init.headers.Authorization.startsWith('vapid t='));
   assert.equal(r.gone, true); assert.equal(r.ok, false);
+});
+
+test('endpoint: só serviços de push oficiais (bloqueia uso do servidor para chamar outros endereços)', async () => {
+  for (const ok of ['https://fcm.googleapis.com/fcm/send/a', 'https://web.push.apple.com/QX', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-by3p.notify.windows.com/w/?token=x'])
+    assert.equal(endpointAllowed(ok), true, ok);
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://evil.com/fcm.googleapis.com', 'https://fcm.googleapis.com.evil.com/x', 'https://169.254.169.254/latest', 'https://fcm.googleapis.com:8443/x', 'https://localhost/x'])
+    assert.equal(endpointAllowed(bad), false, bad);
+  let called = false; globalThis.fetch = async () => { called = true; return new Response('', { status: 201 }); };
+  const keys = await generateVapidKeys(); const sub = browserSub();
+  const r = await sendPush({ endpoint: 'https://evil.com/x', p256dh: sub.p256dh, auth: sub.auth }, { title: 't' }, { keys, subject: 'mailto:a@b.c' });
+  assert.equal(called, false); assert.equal(r.ok, false);
 });

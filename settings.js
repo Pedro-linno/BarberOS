@@ -51,9 +51,13 @@
         if (!f.display_name.trim() || !f.shop_name.trim()) throw new Error('Nome e barbearia são obrigatórios.');
         const wa = f.whatsapp ? C.normalizePhoneBR(f.whatsapp) : ''; if (f.whatsapp && !wa) throw new Error('WhatsApp inválido.');
         if (slugErr) throw new Error(slugErr);
+        const ig = f.instagram.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').split(/[/?#\s]/)[0];
+        if (ig && !/^[A-Za-z0-9._]{1,30}$/.test(ig)) throw new Error('Instagram inválido: use só o nome do perfil, ex.: seuperfil.');
+        if (f.shop_name.trim().length > 80 || f.display_name.trim().length > 60) throw new Error('Nome muito longo.');
+        if (f.city.trim().length > 80 || f.address.trim().length > 160 || f.specialty.trim().length > 80) throw new Error('Algum campo está longo demais.');
         S.updateProfessional(me.id, { display_name: f.display_name.trim(), specialty: f.specialty.trim() });
         S.updateProfile(me.id, { bio: f.bio.trim(), avatar: f.avatar, banner: f.banner, accent: f.accent, slug: f.slug, welcome: f.welcome.trim(), published: f.published });
-        S.updateShop(sh.id, { name: f.shop_name.trim(), city: f.city.trim(), address: f.address.trim(), whatsapp: wa, instagram: f.instagram.replace(/^@/, '').trim() });
+        S.updateShop(sh.id, { name: f.shop_name.trim(), city: f.city.trim(), address: f.address.trim(), whatsapp: wa, instagram: ig || null });
         toast('Perfil salvo'); haptic();
       } catch (e) { fail(e); }
     };
@@ -91,9 +95,9 @@
         </div>
         <div class="card pad-l stack">
           <h2 class="t3">Barbearia e contato</h2>
-          <div class="f2"><${Input} label="Nome da barbearia" value=${f.shop_name} onInput=${(v) => set('shop_name', v)} /><${Input} label="Cidade" placeholder="São Paulo – SP" value=${f.city} onInput=${(v) => set('city', v)} /></div>
-          <${Input} label="Endereço (opcional)" placeholder="Rua, número – bairro" value=${f.address} onInput=${(v) => set('address', v)} />
-          <div class="f2"><${PhoneInput} value=${f.whatsapp} onInput=${(v) => set('whatsapp', v)} /><${Input} label="Instagram" placeholder="@seuperfil" value=${f.instagram} onInput=${(v) => set('instagram', v)} /></div>
+          <div class="f2"><${Input} label="Nome da barbearia" maxlength="80" value=${f.shop_name} onInput=${(v) => set('shop_name', v)} /><${Input} label="Cidade" maxlength="80" placeholder="São Paulo – SP" value=${f.city} onInput=${(v) => set('city', v)} /></div>
+          <${Input} label="Endereço (opcional)" maxlength="160" placeholder="Rua, número – bairro" value=${f.address} onInput=${(v) => set('address', v)} />
+          <div class="f2"><${PhoneInput} value=${f.whatsapp} onInput=${(v) => set('whatsapp', v)} /><${Input} label="Instagram" maxlength="60" autocapitalize="none" placeholder="@seuperfil" value=${f.instagram} onInput=${(v) => set('instagram', v)} /></div>
         </div>
         <div class="card pad-l stack">
           <h2 class="t3">Link exclusivo</h2>

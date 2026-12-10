@@ -229,7 +229,7 @@
           ${shop.address && html`<div class="row" style="align-items:flex-start"><${Icon} n="map-pin" cls="acc" /><div><b>Endereço</b><div class="mut">${shop.address}${shop.city ? ', ' + shop.city : ''}</div><a class="sm acc" href=${'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(shop.address + ' ' + shop.city)} target="_blank" rel="noopener">Abrir no mapa</a></div></div>`}
           <div class="row" style="align-items:flex-start"><${Icon} n="clock" cls="acc" /><div class="grow"><b>Horário de funcionamento</b>
             <div class="hours" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map((i) => { const d = prof.schedule.hours[i]; return html`<span class=${i === wd ? 'today' : 'mut'} style="text-transform:capitalize">${WDL[i]}</span><span class=${'num ' + (i === wd ? 'today' : '')}>${d.enabled ? `${d.start} – ${d.end}` : 'Fechado'}</span>`; })}</div></div></div>
-          ${shop.instagram && html`<div class="row"><${Icon} n="instagram" cls="acc" /><a href=${'https://instagram.com/' + shop.instagram} target="_blank" rel="noopener">@${shop.instagram}</a></div>`}
+          ${shop.instagram && html`<div class="row"><${Icon} n="instagram" cls="acc" /><a href=${'https://instagram.com/' + encodeURIComponent(shop.instagram)} target="_blank" rel="noopener">@${shop.instagram}</a></div>`}
           ${shop.whatsapp && html`<div class="row"><${Icon} n="phone" cls="acc" /><span class="num">${C.formatPhoneBR(shop.whatsapp)}</span></div>`}
         </div></section>
         <p class="xs mut2" style="text-align:center;margin:36px 0 0">Agendamento por <a href="#landing">AgendCort</a> · <a href="#privacidade">Privacidade</a> · <a href="#reserva">Minhas reservas</a></p>
