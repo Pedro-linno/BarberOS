@@ -226,7 +226,7 @@
     },
 
     /* ============ Reserva pública (Supabase: rpc('book_appointment')) ============ */
-    async book({ professional_id, service_id, start_at, name, phone, notify }) {
+    async book({ professional_id, service_id, start_at, name, phone, notify, note }) {
       const phoneE = C.normalizePhoneBR(phone);
       if (!name || name.trim().length < 2) throw err('Informe seu nome.');
       if (!phoneE) throw err('Telefone inválido. Use DDD + número.');
@@ -238,7 +238,7 @@
         let client = db.clients.find((c) => c.shop_id === shop.id && c.phone === phoneE);
         if (!client) { client = { id: uid(), shop_id: shop.id, name: name.trim(), phone: phoneE, notes: '', favorite: false, created_at: nowIso() }; db.clients.push(client); }
         const appt = { id: uid(), shop_id: shop.id, professional_id, service_id, client_id: client.id, start_at: v.start_at, end_at: v.end_at,
-          status: shop.policy.autoConfirm ? 'confirmed' : 'pending', price_cents: v.svc.price_cents, source: 'public', token_hash: tokHash, notify_opt_in: !!notify, created_at: nowIso() };
+          status: shop.policy.autoConfirm ? 'confirmed' : 'pending', price_cents: v.svc.price_cents, source: 'public', token_hash: tokHash, notify_opt_in: !!notify, note: String(note || '').trim().slice(0, 200), created_at: nowIso() };
         db.appointments.push(appt);
         db.notifications.push({ id: uid(), shop_id: shop.id, professional_id, appointment_id: appt.id, kind: 'new_booking', title: 'Novo agendamento',
           body: `${client.name.split(' ')[0]} marcou ${v.svc.name} para ${fmtWhen(appt.start_at, shop.timezone)}.`, created_at: nowIso(), read_at: null });
@@ -447,6 +447,7 @@
       S('Corte + barba', 'Combos', 7500, 60, 'img/svc-combo.jpg', 'O combo completo, com finalização.'),
       S('Sobrancelha', 'Acabamento', 1500, 15, '', 'Alinhamento na navalha.')
     ];
+    { const o = S('Outro corte (combinar)', C.OPEN_CAT, 0, 30, '', 'Não achou o corte na lista? Reserve o horário e conte o que você quer. O valor é combinado com o barbeiro.'); o.sort = 999; }
     for (let k = 0; k < 4; k++) db.gallery.push({ id: uid(), shop_id: shop.id, image: ['img/svc-degrade.jpg', 'img/svc-combo.jpg', 'img/svc-classico.jpg', 'img/svc-barba.jpg'][k], sort: k, created_at: nowIso() });
     const names = ['Lucas Souza', 'Rafael Martins', 'João Pedro Lima', 'Carlos Eduardo', 'Bruno Alves', 'Thiago Rocha', 'Gustavo Nunes', 'Felipe Costa', 'André Ribeiro', 'Diego Ferreira', 'Mateus Araújo', 'Vinícius Gomes'];
     const clients = names.map((n, k) => ({ id: uid(), shop_id: shop.id, name: n, phone: '+55119' + String(81000000 + k * 7919).slice(0, 8), notes: k === 0 ? 'Prefere degradê baixo, máquina 1 nas laterais.' : '', favorite: k < 2, created_at: nowIso() }));

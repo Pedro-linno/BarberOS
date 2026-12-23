@@ -47,7 +47,7 @@ test('migração aplica', async () => {
     grant usage on schema net, cron to public;
   `);
   const strip = (f) => readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8').replace(/^create extension.*$/gim, '');
-  for (const f of ['20261209000009_push.sql', '20261209000010_service_role_grants.sql', '20261209000011_push_subs_scope.sql', '20261210000012_brand_agendcort.sql', '20261210000013_hardening_2.sql', '20261222000014_plans.sql'])
+  for (const f of ['20261209000009_push.sql', '20261209000010_service_role_grants.sql', '20261209000011_push_subs_scope.sql', '20261210000012_brand_agendcort.sql', '20261210000013_hardening_2.sql', '20261222000014_plans.sql', '20261222000015_open_slot.sql'])
     await db.exec(strip(f));
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'joao@x.com', '{"full_name":"João Silva"}'), ($2, 'ana@y.com', '{}')`, [U1, U2]);
   assert.equal((await one(`select full_name from profiles where id = $1`, [U1])).full_name, 'João Silva');
@@ -301,4 +301,16 @@ test('aniversário: aviso no dia, uma vez, só no Salão completo', async () => 
   await assert.rejects(as('authenticated', U1, () => db.query(`update clients set birthday = '13-45' where id = $1`, [c])));
   await db.query(`select _birthday_notes()`); await db.query(`select _birthday_notes()`);
   assert.equal((await one(`select count(*)::int n from notifications where kind = 'birthday' and client_id = $1`, [c])).n, 1);
+});
+
+test('horário livre: cliente reserva só o horário e deixa o pedido', async () => {
+  const open = (await as('authenticated', U1, () => one(`insert into services (shop_id, name, category, price_cents, duration_min) values ($1, 'Outro corte (combinar)', 'Horário livre', 0, 30) returning id`, [shop1]))).id;
+  await hdr('10.9.9.9');
+  const d5 = (await one(`select ($1::date + 28)::text d`, [day])).d; const st = await at('15:00', d5);
+  const r = (await as('anon', null, () => one(`select book_appointment($1,$2,$3,'Leo Livre','+5511944440099', false, null, $4) r`, [prof1, open, st, 'Mullet com risquinho']))).r;
+  const a = await one(`select client_note, price_cents from appointments where id = $1`, [r.appointment_id]);
+  assert.equal(a.client_note, 'Mullet com risquinho'); assert.equal(a.price_cents, 0);
+  // sem pedido também funciona (chamada antiga, sem p_note)
+  await as('anon', null, async () => db.query(`select book_appointment($1,$2,$3,'Leo Dois','+5511944440098')`, [prof1, open, await at('16:00', d5)]));
+  await db.query(`select set_config('request.headers', '', false)`);
 });

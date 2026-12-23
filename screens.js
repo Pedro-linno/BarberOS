@@ -131,7 +131,7 @@
             ${todays.length ? html`<div class="list" style="margin-top:8px">${todays.map((a) => html`<button class="li" key=${a.id} onClick=${() => open('appt', { id: a.id })} style=${a.status === 'cancelled' ? 'opacity:.55' : ''}>
               <span class="time num">${hm(a.start_at, tz)}</span><${Avatar} name=${(cli[a.client_id] || {}).name} />
               <span class="main-t"><b>${(cli[a.client_id] || {}).name}</b><span>${(svc[a.service_id] || {}).name}</span></span>
-              <span class="col" style="align-items:flex-end;gap:4px"><span class="num sm" style="font-weight:600">${C.fmtBRL(a.price_cents)}</span><${Status} s=${a.status} /></span></button>`)}</div>`
+              <span class="col" style="align-items:flex-end;gap:4px"><span class="num sm" style="font-weight:600">${C.priceText(a.price_cents, C.isOpenSvc(svc[a.service_id]))}</span><${Status} s=${a.status} /></span></button>`)}</div>`
             : html`<${Empty} icon="coffee" title="Dia tranquilo" text="Nenhuma reserva para hoje ainda." />`}
           </div>
         </div>
@@ -228,7 +228,7 @@
         return html`<div class=${'tl-row s-' + a.status} key=${a.id}><span class="tl-time">${hm(a.start_at, tz)}</span>
           <button class=${'tl-card ' + a.status} onClick=${() => open('appt', { id: a.id })}>
             <${Avatar} name=${c.name} /><span class="grow" style="min-width:0"><b class="ellip" style="display:block">${c.name}</b><span class="sm mut ellip" style="display:block">${s.name} · ${hm(a.start_at, tz)}–${hm(a.end_at, tz)}</span></span>
-            <span class="col" style="align-items:flex-end;gap:4px"><span class="num sm" style="font-weight:600">${C.fmtBRL(a.price_cents)}</span><${Status} s=${a.status} /></span></button></div>`; }
+            <span class="col" style="align-items:flex-end;gap:4px"><span class="num sm" style="font-weight:600">${C.priceText(a.price_cents, C.isOpenSvc(s))}</span><${Status} s=${a.status} /></span></button></div>`; }
       if (it.k === 'b') return html`<div class="tl-row block" key=${it.b.id}><span class="tl-time">${C.ymdOf(it.b.start_at, tz) < date ? '00:00' : hm(it.b.start_at, tz)}</span>
         <div class="tl-block"><span class="row g8"><${Icon} n="ban" s="s" />${it.b.reason || 'Horário bloqueado'} · até ${C.ymdOf(it.b.end_at, tz) > date ? 'fim do dia' : hm(it.b.end_at, tz)}</span>
         <button class="btn ghost sm" onClick=${() => { try { S.remove('blocks', it.b.id); toast('Bloqueio removido'); } catch (e) { fail(e); } }}>Liberar</button></div></div>`;
@@ -273,7 +273,7 @@
     const pays = D.pays.filter((x) => x.appointment_id === a.id && !x.voided);
     const ymd = C.ymdOf(a.start_at, tz);
     const act = (fn, msg) => { try { fn(); haptic(); toast(msg); } catch (e) { fail(e); } };
-    const startPay = () => { setAmount((a.price_cents / 100).toFixed(2).replace('.', ',')); setMode('pay'); };
+    const startPay = () => { setAmount(a.price_cents ? (a.price_cents / 100).toFixed(2).replace('.', ',') : ''); setMode('pay'); };
     const slots = mode === 'move' && rDate ? C.availableSlots({ ymd: rDate, durationMin: s.duration_min, schedule: { ...p.schedule, minAdvanceMin: 0 }, appointments: D.appts, blocks: D.blocks, professionalId: p.id, now: new Date(), ignoreId: a.id }) : [];
     const open_ = ['pending', 'confirmed'].includes(a.status);
     return html`<${Sheet} title="Agendamento" onClose=${onClose}>
@@ -281,9 +281,11 @@
         ${c.phone && html`<a class="sm acc" href=${waLink(c.phone, `Olá ${firstName(c.name)}, aqui é ${p.display_name}.`)} target="_blank" rel="noopener">${C.formatPhoneBR(c.phone)} · WhatsApp</a>`}</div><${Status} s=${a.status} /></div>
       <dl class="kv" style="border:1px solid var(--ln);border-radius:14px;margin:0">
         <dt>Serviço</dt><dd>${s.name}</dd><dt>Quando</dt><dd class="num">${relDay(ymd, tz)}, ${hm(a.start_at, tz)}–${hm(a.end_at, tz)}</dd>
-        <dt>Profissional</dt><dd>${p.display_name}</dd><dt>Valor</dt><dd class="num">${C.fmtBRL(a.price_cents)}</dd><dt>Origem</dt><dd>${a.source === 'public' ? 'Link público' : 'Manual'}</dd>
+        <dt>Profissional</dt><dd>${p.display_name}</dd><dt>Valor</dt><dd class="num">${C.priceText(a.price_cents, C.isOpenSvc(s))}</dd><dt>Origem</dt><dd>${a.source === 'public' ? 'Link público' : 'Manual'}</dd>
         ${pays.map((x) => html`<dt>Pago · ${{ pix: 'PIX', dinheiro: 'Dinheiro', cartao: 'Cartão' }[x.method]}</dt><dd class="num">${C.fmtBRL(x.amount_cents)} <button class="btn ghost sm" onClick=${() => act(() => S.voidPayment(x.id), 'Pagamento estornado')}>Estornar</button></dd>`)}
       </dl>
+      ${a.note && html`<div class="callout" style="margin-top:12px"><${Icon} n="message-circle" s="s" /><span><b>O cliente pediu:</b> ${a.note}</span></div>`}
+      ${C.isOpenSvc(s) && !a.price_cents && !pays.length && open_ && html`<p class="xs mut2" style="margin:8px 0 0">Horário livre: combine o valor com o cliente e registre em Receber.</p>`}
       ${c.notes && html`<div class="callout" style="margin-top:12px"><${Icon} n="info" s="s" /><span>${c.notes}</span></div>`}
 
       ${mode === 'pay' && html`<div class="card pad stack-s" style="margin-top:16px;background:var(--bg2)">
@@ -380,17 +382,40 @@
   }
 
   /* =================================================================== SERVIÇOS */
+  /* Horário livre: um "serviço" especial em que o cliente só reserva o tempo e conta o que quer fazer. */
+  function OpenSlotCard({ ctx, D }) {
+    const s = D.svcs.find(C.isOpenSvc);
+    const on = !!(s && s.active);
+    const save = (patch) => {
+      try {
+        if (s) S.update('services', s.id, patch);
+        else S.insert('services', { shop_id: ctx.shop.id, name: 'Outro corte (combinar)', category: C.OPEN_CAT, price_cents: 0, duration_min: 30, active: true,
+          description: 'Não achou o corte na lista? Reserve o horário e conte o que você quer. O valor é combinado com o barbeiro.', photo: '', sort: 999, ...patch });
+        toast(patch.active === false ? 'Horário livre desativado' : 'Horário livre salvo'); haptic();
+      } catch (e) { fail(e); }
+    };
+    return html`<div class="card pad open-slot" style="margin-bottom:16px">
+      <div class="row g12" style="align-items:flex-start"><span class="lock-ic"><${Icon} n="calendar-clock" s="s" /></span>
+        <div class="grow"><b>Horário livre</b><p class="sm mut" style="margin:2px 0 0">O cliente reserva só o horário para um corte que não está na sua tabela e escreve o que quer. O valor fica <b>a combinar</b>.</p></div>
+        <${Switch} checked=${on} label="Aceitar horário livre" onChange=${(v) => save({ active: v })} /></div>
+      ${on && html`<div class="row g8 wrap" style="margin-top:12px;padding-left:48px"><span class="sm mut">Tempo reservado</span>
+        ${[30, 45, 60, 90].map((m) => html`<button class="chip" aria-pressed=${s.duration_min === m} onClick=${() => save({ duration_min: m })}>${m < 60 ? m + ' min' : m === 60 ? '1h' : '1h30'}</button>`)}</div>`}
+    </div>`;
+  }
+
   function Services({ ctx, open }) {
     const D = useShopData(ctx);
-    const cats = [...new Set(D.svcs.map((s) => s.category))];
+    const regular = D.svcs.filter((s) => !C.isOpenSvc(s));
+    const cats = [...new Set(regular.map((s) => s.category))];
     const [cat, setCat] = useState('Todos');
-    const list = D.svcs.filter((s) => cat === 'Todos' || s.category === cat);
+    const list = regular.filter((s) => cat === 'Todos' || s.category === cat);
     const move = (i, dir) => { const ids = D.svcs.map((s) => s.id); const a = ids.indexOf(list[i].id), b = ids.indexOf((list[i + dir] || {}).id); if (b < 0) return; [ids[a], ids[b]] = [ids[b], ids[a]]; try { S.reorderServices(ctx.shop.id, ids); haptic(); } catch (e) { fail(e); } };
     return html`<div class="page fadein">
       <div class="ph"><div><h1 class="t1">Serviços</h1><p class="mut">O que aparece na sua página, na ordem que você definir.</p></div>
         <button class="btn pri" onClick=${() => open('service', {})}><${Icon} n="plus" s="s" />Novo serviço</button></div>
-      ${D.svcs.length > 0 && html`<div class="chips" style="margin-bottom:16px" role="group" aria-label="Categorias">${['Todos', ...cats].map((c) => html`<button class="chip" aria-pressed=${cat === c} onClick=${() => setCat(c)}>${c}</button>`)}</div>`}
-      ${!D.svcs.length ? html`<div class="card"><${Empty} icon="scissors" title="Seu catálogo está vazio" text="Adicione cortes, barba e combos com foto, preço e duração. A duração define os horários livres." action=${html`<button class="btn pri" onClick=${() => open('service', {})}>Cadastrar primeiro serviço</button>`} /></div>`
+      <${OpenSlotCard} ctx=${ctx} D=${D} />
+      ${regular.length > 0 && html`<div class="chips" style="margin-bottom:16px" role="group" aria-label="Categorias">${['Todos', ...cats].map((c) => html`<button class="chip" aria-pressed=${cat === c} onClick=${() => setCat(c)}>${c}</button>`)}</div>`}
+      ${!regular.length ? html`<div class="card"><${Empty} icon="scissors" title="Seu catálogo está vazio" text="Adicione cortes, barba e combos com foto, preço e duração. A duração define os horários livres." action=${html`<button class="btn pri" onClick=${() => open('service', {})}>Cadastrar primeiro serviço</button>`} /></div>`
       : html`<div class="grid g2c">${list.map((s, i) => html`<div class=${'card svc ' + (s.active ? '' : 'off')} key=${s.id}>
           ${svcPhoto(s)}
           <button class="grow col g4" style="background:none;border:0;text-align:left;color:inherit;cursor:pointer;padding:0" onClick=${() => open('service', { id: s.id })}>

@@ -78,7 +78,7 @@
     service: (r) => ({ id: r.id, shop_id: r.shop_id, name: r.name, description: r.description || '', category: r.category, price_cents: r.price_cents, duration_min: r.duration_min, photo: r.photo_url || '', active: r.active !== false, sort: r.sort, created_at: r.created_at }),
     client: (r) => ({ id: r.id, shop_id: r.shop_id, name: r.name, phone: r.phone || '', notes: r.notes || '', favorite: r.favorite, anonymized: r.anonymized, birthday: r.birthday || '', created_at: iso(r.created_at) }),
     wait: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, service_id: r.service_id, date: r.date, name: r.name, phone: r.phone, status: r.status, slot_at: iso(r.slot_at), created_at: iso(r.created_at) }),
-    appt: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, service_id: r.service_id, client_id: r.client_id, start_at: iso(r.start_at), end_at: iso(r.end_at), status: r.status, price_cents: r.price_cents, source: r.source, notify_opt_in: r.notify_opt_in, cancelled_by: r.cancelled_by, cancelled_at: iso(r.cancelled_at), created_at: iso(r.created_at) }),
+    appt: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, service_id: r.service_id, client_id: r.client_id, start_at: iso(r.start_at), end_at: iso(r.end_at), status: r.status, price_cents: r.price_cents, source: r.source, notify_opt_in: r.notify_opt_in, note: r.client_note || '', cancelled_by: r.cancelled_by, cancelled_at: iso(r.cancelled_at), created_at: iso(r.created_at) }),
     pay: (r) => ({ id: r.id, shop_id: r.shop_id, appointment_id: r.appointment_id, amount_cents: r.amount_cents, method: r.method, paid_at: iso(r.paid_at), voided: r.voided }),
     block: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, start_at: iso(r.start_at), end_at: iso(r.end_at), reason: r.reason || '' }),
     note: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, appointment_id: r.appointment_id, kind: r.kind, title: r.title, body: r.body, read_at: r.read_at, created_at: iso(r.created_at) }),
@@ -118,7 +118,7 @@
           q(sb.from('public_profiles').select('*').eq('shop_id', sid)),
           q(sb.from('services').select('*').eq('shop_id', sid).order('sort')),
           q(sb.from('clients').select('*').eq('shop_id', sid)),
-          q(sb.from('appointments').select('id,shop_id,professional_id,service_id,client_id,start_at,end_at,status,price_cents,source,notify_opt_in,cancelled_by,cancelled_at,created_at').eq('shop_id', sid).gte('start_at', since).order('start_at').limit(5000)),
+          q(sb.from('appointments').select('*').eq('shop_id', sid).gte('start_at', since).order('start_at').limit(5000)),
           q(sb.from('payments').select('*').eq('shop_id', sid).gte('paid_at', since).limit(5000)),
           q(sb.from('time_blocks').select('*').eq('shop_id', sid)),
           q(sb.from('notifications').select('*').eq('shop_id', sid).order('created_at', { ascending: false }).limit(100)),
@@ -402,11 +402,18 @@
     },
 
     /* ---------- Reserva pública ---------- */
-    async book({ professional_id, service_id, start_at, name, phone, notify }) {
+    async book({ professional_id, service_id, start_at, name, phone, notify, note }) {
       const phoneE = C.normalizePhoneBR(phone);
       if (!name || name.trim().length < 2) throw err('Informe seu nome.');
       if (!phoneE) throw err('Telefone inválido. Use DDD + número.');
-      const r = await q(sb.rpc('book_appointment', { p_professional: professional_id, p_service: service_id, p_start: start_at, p_name: name.trim(), p_phone: phoneE, p_notify: !!notify }));
+      const args = { p_professional: professional_id, p_service: service_id, p_start: start_at, p_name: name.trim(), p_phone: phoneE, p_notify: !!notify };
+      const n = String(note || '').trim().slice(0, 200);
+      let r;
+      if (n) { // servidor sem o campo de observação ainda: reserva mesmo assim, sem ela
+        const res = await sb.rpc('book_appointment', { ...args, p_note: n });
+        if (res.error && /p_note|function|PGRST202/i.test(res.error.message + ' ' + (res.error.code || ''))) r = await q(sb.rpc('book_appointment', args));
+        else { if (res.error) throw friendly(res.error); r = res.data; }
+      } else r = await q(sb.rpc('book_appointment', args));
       let price = 0; for (const k in pc) { const s = pc[k].value && pc[k].value.services.find((x) => x.id === service_id); if (s) price = s.price_cents; }
       for (const k of Object.keys(sc)) if (k.startsWith(professional_id + '|')) { sc[k].stale = true; }
       return { appointment: { id: r.appointment_id, start_at: iso(r.start_at), end_at: iso(r.end_at), status: r.status, price_cents: price }, token: r.token, code: String(r.appointment_id).slice(0, 6).toUpperCase() };

@@ -205,6 +205,11 @@
     return queue;
   }
 
+  /* ---------- Horário livre: o cliente reserva só o horário (corte fora da tabela, valor combinado) ---------- */
+  const OPEN_CAT = 'Horário livre';
+  const isOpenSvc = (s) => !!s && s.category === OPEN_CAT;
+  const priceText = (cents, open) => (open && !cents ? 'A combinar' : fmtBRL(cents));
+
   /* ---------- Planos AgendCort ---------- */
   const FOUNDER_LIMIT = 50;
   const FEATURES = {
@@ -289,6 +294,7 @@
     zonedParts, tzOffsetMin, zonedToUtc, ymdOf, hmOf, addDays, weekdayOf, toMin, fromMin, pad,
     overlaps, hasConflict, workWindows, availableSlots, nextAvailable, validateBooking, clientCanChange,
     finance, shopIdsFor, scoped, canWrite, reminderJobs, enqueue,
+    OPEN_CAT, isOpenSvc, priceText,
     FOUNDER_LIMIT, FEATURES, PLANS, PLAN_ORDER, planOf, can, minPlanFor, monthlyCents, jobsFor, birthdayIn,
     normalizePhoneBR, formatPhoneBR, maskPhoneInput, fmtBRL, parseBRL, slugify, slugError, token
   };

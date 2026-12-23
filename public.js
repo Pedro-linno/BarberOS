@@ -228,8 +228,8 @@
         </div>
 
         <section class="pub-sec"><h2>Serviços</h2>
-          ${services.length ? html`<div class="col g8">${services.map((s) => html`<div class="card svc" key=${s.id}>${svcPhoto(s)}
-            <div class="grow"><b class="t3">${s.name}</b>${s.description && html`<div class="sm mut" style="margin-top:2px">${s.description}</div>`}<div class="row g8 sm mut" style="margin-top:6px"><span class="price">${C.fmtBRL(s.price_cents)}</span>·<span class="row g4"><${Icon} n="clock" s="s" />${durLabel(s.duration_min)}</span></div></div>
+          ${services.length ? html`<div class="col g8">${services.map((s) => html`<div class=${'card svc' + (C.isOpenSvc(s) ? ' open' : '')} key=${s.id}>${svcPhoto(s)}
+            <div class="grow"><b class="t3">${s.name}</b>${s.description && html`<div class="sm mut" style="margin-top:2px">${s.description}</div>`}<div class="row g8 sm mut" style="margin-top:6px"><span class="price">${C.priceText(s.price_cents, C.isOpenSvc(s))}</span>·<span class="row g4"><${Icon} n="clock" s="s" />${durLabel(s.duration_min)}</span></div></div>
             <button class="btn sec sm" onClick=${() => setFlow({ sid: s.id })}>Agendar</button></div>`)}</div>`
           : html`<div class="card"><${Empty} icon="scissors" title="Catálogo em preparação" text="Fale pelo WhatsApp para marcar enquanto isso." /></div>`}</section>
 
@@ -291,7 +291,7 @@
       setF({ ...f, err }); if (Object.keys(err).length) return;
       setBusy(true); mineRef.current = true;
       try {
-        const r = await S.book({ professional_id: pid, service_id: sid, start_at: slot, name: f.name, phone: f.phone, notify: f.notify });
+        const r = await S.book({ professional_id: pid, service_id: sid, start_at: slot, name: f.name, phone: f.phone, notify: f.notify, note: f.note || '' });
         saveMine({ token: r.token, code: r.code, slug: profile.slug, start_at: r.appointment.start_at });
         if (f.notify && pushSupported()) {
           try { if ((await Notification.requestPermission()) === 'granted') { const s = await window.UI.subscribePush(); await S.subscribeClientPush(r.token, s); } } catch (e) { /* lembrete por push é opcional: a reserva já está confirmada */ }
@@ -311,7 +311,7 @@
           <div class="col g8">${services.map((s) => html`<button class="opt" aria-pressed=${sid === s.id} onClick=${() => { setSid(s.id); setSlot(null); setDate(null); haptic(); }}>
             ${s.photo ? html`<img src=${s.photo} alt="" style="width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none" />` : html`<div class="svc-ph" style="width:56px;height:56px"><${Icon} n="scissors" /></div>`}
             <span class="grow"><b>${s.name}</b><span class="sm mut row g4" style="margin-top:2px"><${Icon} n="clock" s="s" />${durLabel(s.duration_min)}</span></span>
-            <span class="price">${C.fmtBRL(s.price_cents)}</span><span class="ck">${sid === s.id && html`<${Icon} n="check" s="s" />`}</span></button>`)}</div>`}
+            <span class="price">${C.priceText(s.price_cents, C.isOpenSvc(s))}</span><span class="ck">${sid === s.id && html`<${Icon} n="check" s="s" />`}</span></button>`)}</div>`}
         ${cur === 'pro' && html`<h1 class="t1" style="margin-bottom:18px">Com quem?</h1>
           <div class="col g8">${team.map((p) => html`<button class="opt" aria-pressed=${pid === p.id} onClick=${() => { setPid(p.id); setSlot(null); setDate(null); haptic(); }}>
             <${Avatar} src=${(p.profile || {}).avatar} name=${p.display_name} cls="l" /><span class="grow"><b>${p.display_name}</b><span class="sm mut" style="display:block">${p.specialty || 'Barbeiro'}</span></span><span class="ck">${pid === p.id && html`<${Icon} n="check" s="s" />`}</span></button>`)}</div>`}
@@ -322,16 +322,17 @@
             : loadingSlots ? html`<div class="slots">${Array.from({ length: 8 }, () => html`<div class="skel" style="height:46px"></div>`)}</div>` : html`<${Empty} icon="calendar-x" title="Sem horários livres" text="Tente outra data ou fale pelo WhatsApp." />`}</div>
           ${C.can(shop, 'espera') && html`<${WaitlistJoin} shop=${shop} prof=${prof} svc=${svc} tz=${tz} avail=${avail} />`}`}
         ${cur === 'you' && html`<h1 class="t1" style="margin-bottom:18px">Quase lá</h1>
-          <div class="card pad" style="margin-bottom:16px"><div class="row">${svc.photo ? html`<img src=${svc.photo} alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover" />` : ''}<div class="grow"><b>${svc.name}</b><div class="sm mut num">${window.UI.cap(longDate(C.ymdOf(slot, tz)))} · ${C.hmOf(slot, tz)}</div><div class="sm mut">com ${prof.display_name}</div></div><span class="price">${C.fmtBRL(svc.price_cents)}</span></div></div>
+          <div class="card pad" style="margin-bottom:16px"><div class="row">${svc.photo ? html`<img src=${svc.photo} alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover" />` : ''}<div class="grow"><b>${svc.name}</b><div class="sm mut num">${window.UI.cap(longDate(C.ymdOf(slot, tz)))} · ${C.hmOf(slot, tz)}</div><div class="sm mut">com ${prof.display_name}</div></div><span class="price">${C.priceText(svc.price_cents, C.isOpenSvc(svc))}</span></div></div>
           <div class="stack">
             <${Input} label="Seu nome" autocomplete="name" value=${f.name} onInput=${(v) => setF({ ...f, name: v })} error=${f.err.name} autofocus />
             <${PhoneInput} label="Celular (WhatsApp)" value=${f.phone} onInput=${(v) => setF({ ...f, phone: v })} error=${f.err.phone} />
+            ${C.isOpenSvc(svc) && html`<${Textarea} label="Qual corte você quer?" placeholder="Ex.: mullet com risquinho, pigmentação na barba…" value=${f.note || ''} onInput=${(v) => setF({ ...f, note: v })} max=${200} hint="O barbeiro vê isso na agenda e combina o valor com você." />`}
             ${pushSupported() && html`<label class="check"><input type="checkbox" checked=${f.notify} onChange=${(e) => setF({ ...f, notify: e.target.checked })} /><span>${C.can(shop, 'lembrete') ? 'Quero a confirmação e lembretes neste aparelho, 24h e 1h antes.' : 'Quero receber a confirmação neste aparelho.'}<br/><span class="sm mut">Pedimos permissão só depois que você confirmar.</span></span></label>`}
             <p class="xs mut" style="margin:0">Usamos seu nome e telefone só para este atendimento. Sem cadastro, sem senha. <a href="#privacidade" class="acc">Privacidade</a></p>
           </div>`}
       </div>
       <div class="flow-foot"><div>
-        ${cur !== 'svc' && svc && html`<div class="grow sm" style="min-width:0"><b class="ellip" style="display:block">${svc.name}</b><span class="mut num">${slot ? `${shortDate(C.ymdOf(slot, tz))} · ${C.hmOf(slot, tz)}` : C.fmtBRL(svc.price_cents)}</span></div>`}
+        ${cur !== 'svc' && svc && html`<div class="grow sm" style="min-width:0"><b class="ellip" style="display:block">${svc.name}</b><span class="mut num">${slot ? `${shortDate(C.ymdOf(slot, tz))} · ${C.hmOf(slot, tz)}` : C.priceText(svc.price_cents, C.isOpenSvc(svc))}</span></div>`}
         ${cur === 'you' ? html`<button class="btn pri lg ${'grow'}" style="flex:1" disabled=${busy} onClick=${confirm}>${busy ? html`<span class="spin"></span>` : 'Confirmar agendamento'}</button>`
           : html`<button class="btn pri lg" style=${cur === 'svc' ? 'flex:1' : ''} disabled=${!canNext} onClick=${() => go(step + 1)}>Continuar<${Icon} n="arrow-right" s="s" /></button>`}
       </div></div>
@@ -371,7 +372,7 @@
           <h1 class="t1">${pending ? 'Pedido enviado' : 'Horário confirmado'}</h1>
           <p class="mut" style="margin:8px 0 0">${pending ? `${firstName(prof.display_name)} vai confirmar em breve.` : `Te esperamos, ${firstName(r.name)}.`}</p></div>
         <dl class="kv"><dt>Serviço</dt><dd>${svc.name}</dd><dt>Quando</dt><dd class="num" style="text-transform:capitalize">${relDay(C.ymdOf(a.start_at, tz), tz)}, ${C.hmOf(a.start_at, tz)}</dd>
-          <dt>Com</dt><dd>${prof.display_name}</dd><dt>Valor</dt><dd class="num">${C.fmtBRL(a.price_cents)}</dd>${shop.address && html`<dt>Onde</dt><dd>${shop.address}</dd>`}<dt>Código</dt><dd class="num">${r.code}</dd></dl>
+          <dt>Com</dt><dd>${prof.display_name}</dd><dt>Valor</dt><dd class="num">${C.priceText(a.price_cents, C.isOpenSvc(svc))}</dd>${shop.address && html`<dt>Onde</dt><dd>${shop.address}</dd>`}<dt>Código</dt><dd class="num">${r.code}</dd></dl>
         <div style="padding:0 20px 20px" class="stack-s">
           <div class="callout"><${Icon} n="lock" s="s" /><span><b>Seu código de gerenciamento.</b> Guarde para consultar, reagendar ou cancelar. Ele não mostra seus dados.<br/><span class="kbd" style="display:inline-block;margin-top:8px">${r.token}</span></span></div>
           <button class="btn sec block" onClick=${() => copyText(r.token, 'Código copiado')}><${Icon} n="copy" s="s" />Copiar código</button>
