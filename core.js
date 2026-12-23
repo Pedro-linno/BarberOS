@@ -205,6 +205,37 @@
     return queue;
   }
 
+  /* ---------- Planos AgendCort ---------- */
+  const FOUNDER_LIMIT = 50;
+  const FEATURES = {
+    agenda: 'Agendamento online', link: 'Link para a bio', confirmacao: 'Confirmação automática do horário',
+    lembrete: 'Lembrete automático 1 dia antes', relatorio: 'Relatório do mês por cadeira',
+    espera: 'Lista de espera automática', aniversario: 'Aniversário do cliente com mensagem pronta'
+  };
+  const PLANS = {
+    fundador: { id: 'fundador', name: 'Fundador', price: 3500, perChair: false, maxChairs: 1, founder: true,
+      pitch: 'Só os 50 primeiros. O preço fica travado para sempre.', features: ['agenda', 'link', 'confirmacao'] },
+    profissional: { id: 'profissional', name: 'Profissional', price: 6700, perChair: true, maxChairs: null,
+      pitch: 'Para o cliente não furar e você saber quanto cada cadeira rendeu.', features: ['agenda', 'link', 'confirmacao', 'lembrete', 'relatorio'] },
+    salao: { id: 'salao', name: 'Salão completo', price: 9700, perChair: true, maxChairs: null,
+      pitch: 'Horário cancelado vira horário vendido, e o cliente volta no aniversário.', features: ['agenda', 'link', 'confirmacao', 'lembrete', 'relatorio', 'espera', 'aniversario'] }
+  };
+  const PLAN_ORDER = ['fundador', 'profissional', 'salao'];
+  const planOf = (shop) => PLANS[shop && shop.plan] || PLANS.fundador;
+  const can = (shop, feature) => planOf(shop).features.includes(feature);
+  const minPlanFor = (feature) => PLAN_ORDER.map((k) => PLANS[k]).find((p) => p.features.includes(feature));
+  const monthlyCents = (plan, chairs) => (plan.perChair ? plan.price * Math.max(1, chairs || 1) : plan.price);
+  /* Avisos de um agendamento conforme o plano: o do barbeiro sempre; os lembretes do cliente só com consentimento e plano Profissional+. */
+  const jobsFor = (shop, appt) => reminderJobs(appt).filter((j) => j.kind === 'barber_upcoming' || (appt.notify_opt_in && can(shop, 'lembrete')));
+  /* Aniversário guardado como 'MM-DD' (ano opcional não é pedido: menos dado pessoal). */
+  function birthdayIn(bday, ymd, days = 0) {
+    if (!/^\d{2}-\d{2}$/.test(bday || '')) return false;
+    const [y, m, d] = ymd.split('-').map(Number);
+    for (let i = 0; i <= days; i++) { const t = new Date(Date.UTC(y, m - 1, d + i)); const k = String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0'); if (k === bday || (bday === '02-29' && k === '02-28' && !isLeap(t.getUTCFullYear()))) return i; }
+    return false;
+  }
+  const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
   /* ---------- Formatos BR ---------- */
   function normalizePhoneBR(v) {
     let d = String(v || '').replace(/\D/g, '');
@@ -258,6 +289,7 @@
     zonedParts, tzOffsetMin, zonedToUtc, ymdOf, hmOf, addDays, weekdayOf, toMin, fromMin, pad,
     overlaps, hasConflict, workWindows, availableSlots, nextAvailable, validateBooking, clientCanChange,
     finance, shopIdsFor, scoped, canWrite, reminderJobs, enqueue,
+    FOUNDER_LIMIT, FEATURES, PLANS, PLAN_ORDER, planOf, can, minPlanFor, monthlyCents, jobsFor, birthdayIn,
     normalizePhoneBR, formatPhoneBR, maskPhoneInput, fmtBRL, parseBRL, slugify, slugError, token
   };
 });

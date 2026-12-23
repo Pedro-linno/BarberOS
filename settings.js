@@ -21,10 +21,10 @@
       </div></div>`;
   }
 
-  function Settings({ ctx, theme, setTheme }) {
+  function Settings({ ctx, theme, setTheme, initial }) {
     useStore();
-    const tabs = [['perfil', 'Perfil público'], ['horarios', 'Horários'], ['politicas', 'Políticas'], ['equipe', 'Equipe'], ['aparencia', 'Aparência'], ['conta', 'Conta']];
-    const [tab, setTab] = useState('perfil');
+    const tabs = [['perfil', 'Perfil público'], ['horarios', 'Horários'], ['politicas', 'Políticas'], ['equipe', 'Equipe'], ['plano', 'Meu plano'], ['aparencia', 'Aparência'], ['conta', 'Conta']];
+    const [tab, setTab] = useState(initial || 'perfil');
     return html`<div class="page fadein">
       <div class="ph"><div><h1 class="t1">Ajustes</h1><p class="mut">${ctx.shop.name}</p></div></div>
       <div class="tabs" role="tablist">${tabs.map(([k, l]) => html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${l}</button>`)}</div>
@@ -32,6 +32,7 @@
       ${tab === 'horarios' && html`<${HoursTab} ctx=${ctx} />`}
       ${tab === 'politicas' && html`<${PolicyTab} ctx=${ctx} />`}
       ${tab === 'equipe' && html`<${TeamTab} ctx=${ctx} />`}
+      ${tab === 'plano' && html`<${PlanTab} ctx=${ctx} />`}
       ${tab === 'aparencia' && html`<${LookTab} ctx=${ctx} theme=${theme} setTheme=${setTheme} />`}
       ${tab === 'conta' && html`<${AccountTab} ctx=${ctx} />`}
     </div>`;
@@ -211,16 +212,53 @@
   function TeamTab({ ctx }) {
     const [add, setAdd] = useState(false); const [f, setF] = useState({ name: '', specialty: '', slug: '' });
     const profiles = S.rows('profiles');
+    const pl = C.planOf(ctx.shop), chairs = ctx.pros.filter((p) => p.active !== false).length, full = pl.maxChairs && chairs >= pl.maxChairs;
+    const toggle = (p, v) => { if (v && full) return fail(new Error(`O plano ${pl.name} inclui ${pl.maxChairs} cadeira. Mude de plano em Meu plano.`)); S.updateProfessional(p.id, { active: v }); toast(v ? 'Profissional ativo' : 'Profissional oculto das reservas'); };
     return html`<div class="stack" style="max-width:720px">
+      <p class="sm mut" style="margin:0">${chairs} ${chairs === 1 ? 'cadeira ativa' : 'cadeiras ativas'} · plano ${pl.name}${pl.perChair ? ` (${window.UI.brl(pl.price)} por cadeira)` : ''}</p>
       <div class="card list">${ctx.pros.map((p) => { const pr = profiles.find((x) => x.professional_id === p.id) || {}; return html`<div class="li" style="cursor:default" key=${p.id}>
         <${Avatar} src=${pr.avatar} name=${p.display_name} /><span class="main-t"><b>${p.display_name}${p.user_id === ctx.user.id ? ' (você)' : ''}</b><span>${p.specialty || 'Barbeiro'} · /b/${pr.slug}</span></span>
-        ${p.user_id !== ctx.user.id && html`<${Switch} checked=${p.active !== false} label=${'Ativo: ' + p.display_name} onChange=${(v) => { S.updateProfessional(p.id, { active: v }); toast(v ? 'Profissional ativo' : 'Profissional oculto das reservas'); }} />`}</div>`; })}</div>
+        ${p.user_id !== ctx.user.id && html`<${Switch} checked=${p.active !== false} label=${'Ativo: ' + p.display_name} onChange=${(v) => toggle(p, v)} />`}</div>`; })}</div>
       ${add ? html`<div class="card pad-l stack"><h2 class="t3">Novo profissional</h2>
         <div class="f2"><${Input} label="Nome" value=${f.name} onInput=${(v) => setF({ ...f, name: v, slug: f.slug || '' })} /><${Input} label="Especialidade" value=${f.specialty} onInput=${(v) => setF({ ...f, specialty: v })} /></div>
         <div class="field"><label for="nslug">Link próprio</label><div class="prefix"><span>${window.UI.publicUrl("")}</span><input id="nslug" class="inp" value=${f.slug || C.slugify(f.name)} onInput=${(e) => setF({ ...f, slug: C.slugify(e.target.value) })} /></div></div>
         <p class="hint" style="margin:0">Cada profissional tem agenda própria e começa com seus horários. O convite por e-mail para ele entrar com a própria conta exige o Supabase Auth conectado.</p>
         <div class="row g8"><button class="btn sec" onClick=${() => setAdd(false)}>Cancelar</button><button class="btn pri grow" onClick=${() => { try { S.addProfessional(ctx.shop.id, { name: f.name, specialty: f.specialty, slug: f.slug || C.slugify(f.name) }); toast('Profissional adicionado'); setAdd(false); setF({ name: '', specialty: '', slug: '' }); } catch (e) { fail(e); } }}>Adicionar</button></div></div>`
+      : full ? html`<div class="card pad lock"><span class="lock-ic"><${Icon} n="crown" s="s" /></span><div class="grow"><b>Mais cadeiras</b><p class="sm mut" style="margin:2px 0 0">O plano ${pl.name} inclui ${pl.maxChairs} cadeira. No Profissional você adiciona quantas quiser, por ${window.UI.brl(C.PLANS.profissional.price)} cada.</p></div><a class="btn sec sm" href="#plano">Ver planos</a></div>`
       : html`<button class="btn sec" onClick=${() => setAdd(true)}><${Icon} n="user-plus" s="s" />Adicionar profissional</button>`}
+    </div>`;
+  }
+
+  /* ---------- Meu plano ---------- */
+  function PlanTab({ ctx }) {
+    const { PlanCards, brl } = window.UI;
+    const sh = ctx.shop, pl = C.planOf(sh), chairs = ctx.pros.filter((p) => p.active !== false).length;
+    const [ask, setAsk] = useState(null);
+    const serverReady = S.mode === 'local' || sh.plansOnServer;
+    const left = S.founderLeft();
+    const action = (p) => {
+      if (!serverReady) return { label: 'Em breve', disabled: true };
+      if (p.id === 'fundador' && sh.plan !== 'fundador') {
+        if (sh.founder_left) return { label: 'Indisponível', disabled: true, note: 'Quem sai do Fundador não volta para ele.' };
+        if (left === 0) return { label: 'Esgotado', disabled: true };
+        if (chairs > 1) return { label: 'Só com 1 cadeira', disabled: true, note: 'Desative os outros profissionais em Equipe.' };
+      }
+      return { label: C.PLAN_ORDER.indexOf(p.id) > C.PLAN_ORDER.indexOf(sh.plan || 'fundador') ? 'Fazer upgrade' : 'Mudar para este', onClick: () => setAsk(p) };
+    };
+    const total = C.monthlyCents(pl, chairs);
+    return html`<div class="stack" style="max-width:1040px">
+      <div class="card pad-l plan-now">
+        <div class="row between wrap g12"><div><span class="eyebrow">Plano atual</span><h2 class="t2" style="margin-top:4px">${pl.name}</h2>
+          <p class="mut sm" style="margin:4px 0 0">${pl.perChair ? `${brl(pl.price)} × ${chairs} ${chairs === 1 ? 'cadeira' : 'cadeiras'}` : `${brl(pl.price)} com 1 cadeira`}${sh.plan_since ? ' · desde ' + new Date(sh.plan_since).toLocaleDateString('pt-BR') : ''}</p></div>
+          <div class="plan-total"><b class="num">${brl(total)}</b><span>/mês</span></div></div>
+        <div class="callout" style="margin-top:14px"><${Icon} n="info" s="s" /><span><b>Cobrança ainda não ativada.</b> Por enquanto você usa tudo do seu plano sem pagar. Avisaremos antes da primeira cobrança.${pl.founder ? ' Seu preço de Fundador fica travado enquanto você continuar nele.' : ''}</span></div>
+        ${!serverReady && html`<div class="callout" style="margin-top:10px"><${Icon} n="hourglass" s="s" /><span>A troca de plano está sendo ativada no servidor. Você já pode ver os planos; a troca libera em breve.</span></div>`}
+      </div>
+      <${PlanCards} current=${sh.plan || 'fundador'} founderLeft=${left} action=${action} />
+      <p class="xs mut2">Cadeira = profissional ativo na agenda. Confirmação e lembretes chegam por notificação no celular do cliente; o envio automático por WhatsApp entra numa próxima versão.</p>
+      ${ask && html`<${Confirm} title=${'Mudar para o plano ' + ask.name + '?'} okLabel="Mudar plano"
+        text=${`${ask.perChair ? brl(ask.price) + ' por cadeira (' + brl(C.monthlyCents(ask, chairs)) + '/mês hoje)' : brl(ask.price) + '/mês'}.${sh.plan === 'fundador' && ask.id !== 'fundador' ? ' Atenção: ao sair do Fundador você perde esse preço e não volta para ele.' : ''} A cobrança ainda não está ativa.`}
+        onOk=${async () => { await S.setPlan(sh.id, ask.id); toast(`Plano ${ask.name} ativado`); haptic(); }} onClose=${() => setAsk(null)} />`}
     </div>`;
   }
 

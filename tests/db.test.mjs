@@ -47,7 +47,7 @@ test('migração aplica', async () => {
     grant usage on schema net, cron to public;
   `);
   const strip = (f) => readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8').replace(/^create extension.*$/gim, '');
-  for (const f of ['20261209000009_push.sql', '20261209000010_service_role_grants.sql', '20261209000011_push_subs_scope.sql', '20261210000012_brand_agendcort.sql', '20261210000013_hardening_2.sql'])
+  for (const f of ['20261209000009_push.sql', '20261209000010_service_role_grants.sql', '20261209000011_push_subs_scope.sql', '20261210000012_brand_agendcort.sql', '20261210000013_hardening_2.sql', '20261222000014_plans.sql'])
     await db.exec(strip(f));
   await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'joao@x.com', '{"full_name":"João Silva"}'), ($2, 'ana@y.com', '{}')`, [U1, U2]);
   assert.equal((await one(`select full_name from profiles where id = $1`, [U1])).full_name, 'João Silva');
@@ -59,6 +59,9 @@ test('onboarding cria barbearia isolada por dono', async () => {
   const r2 = await as('authenticated', U2, () => one(`select create_shop('Studio Ana', 'Ana', 'studio-ana') r`));
   shop2 = r2.r.shop_id;
   svc1 = (await as('authenticated', U1, () => one(`insert into services (shop_id, name, price_cents, duration_min) values ($1, 'Corte degradê', 5500, 45) returning id`, [shop1]))).id;
+  // toda barbearia nova entra como Fundador; a do João passa para o Profissional (lembretes ao cliente)
+  assert.equal((await one(`select string_agg(plan, ',') p from shops where id in ($1, $2)`, [shop1, shop2])).p, 'fundador,fundador');
+  await as('authenticated', U1, () => db.query(`select set_plan($1, 'profissional')`, [shop1]));
   // slug duplicado é barrado
   await assert.rejects(as('authenticated', U2, () => db.query(`select create_shop('X', 'Y', 'joao-cortes')`)));
 });
@@ -249,4 +252,53 @@ test('checkup: push só aceita serviços de push oficiais', async () => {
   await assert.rejects(as('anon', null, () => db.query(`select * from rate_limits`)), /permission denied/);
   await assert.rejects(as('authenticated', U1, () => db.query(`select * from app_secrets`)), /permission denied/);
   await assert.rejects(as('authenticated', U1, () => db.query(`truncate appointments`)), /permission denied|must be owner/);
+});
+
+test('planos: fundador tem 1 cadeira, sem lembrete ao cliente; plano só muda pela RPC', async () => {
+  const U4 = '44444444-4444-4444-4444-444444444444';
+  await db.query(`insert into auth.users (id, email) values ($1, 'bia@z.com')`, [U4]);
+  const shop4 = (await as('authenticated', U4, () => one(`select create_shop('Studio Bia', 'Bia Cortes', 'studio-bia') r`))).r.shop_id;
+  assert.equal((await one(`select plan from shops where id = $1`, [shop4])).plan, 'fundador');
+  assert.ok((await as('anon', null, () => one(`select founder_spots_left() n`))).n <= 50);
+  await assert.rejects(as('authenticated', U4, () => db.query(`update shops set plan = 'salao' where id = $1`, [shop4])), /plan_locked/);
+  await assert.rejects(as('authenticated', U4, () => db.query(`insert into professionals (shop_id, display_name) values ($1, 'Segundo Barbeiro')`, [shop4])), /policy/);
+  // fundador: confirmação sim, lembrete do cliente não
+  const p2 = (await one(`select id from professionals where shop_id = $1`, [shop4])).id;
+  const s2 = (await as('authenticated', U4, () => one(`insert into services (shop_id, name, price_cents, duration_min) values ($1, 'Corte', 4000, 30) returning id`, [shop4]))).id;
+  await hdr('10.9.9.1');
+  const d3 = (await one(`select ($1::date + 14)::text d`, [day])).d;
+  { const st = await at('10:00', d3); await as('anon', null, () => db.query(`select book_appointment($1,$2,$3,'Plano Teste','+5511944440001', true)`, [p2, s2, st])); }
+  const r = (await db.query(`select j.kind, j.status from notification_jobs j join appointments a on a.id = j.appointment_id join clients c on c.id = a.client_id where c.phone = '+5511944440001'`)).rows;
+  assert.ok(r.filter((x) => x.kind.startsWith('reminder')).length > 0 && r.filter((x) => x.kind.startsWith('reminder')).every((x) => x.status === 'skipped'), JSON.stringify(r));
+  assert.ok(r.some((x) => x.kind === 'confirmation' && x.status !== 'skipped'));
+  // João sobe para Salão completo; voltar para Fundador é recusado (quem sai não volta)
+  await as('authenticated', U1, () => db.query(`select set_plan($1, 'salao')`, [shop1]));
+  await assert.rejects(as('authenticated', U1, () => db.query(`select set_plan($1, 'fundador')`, [shop1])), /policy/);
+  await assert.rejects(as('authenticated', U4, () => db.query(`select set_plan($1, 'profissional')`, [shop1])), /forbidden/);
+  await as('authenticated', U1, () => db.query(`insert into professionals (shop_id, display_name) values ($1, 'Segundo Barbeiro')`, [shop1]));
+  assert.equal((await as('anon', null, () => one(`select plan from public_pages where shop_id = $1 limit 1`, [shop1]))).plan, 'salao');
+});
+
+test('lista de espera: entra pela página pública e é avisada quando alguém cancela', async () => {
+  const d4 = (await one(`select ($1::date + 21)::text d`, [day])).d;
+  await hdr('10.9.9.2');
+  const st = await at('11:00', d4);
+  const b = (await as('anon', null, () => one(`select book_appointment($1,$2,$3,'Quem Cancela','+5511944440002') r`, [prof1, svc1, st]))).r;
+  await as('anon', null, () => db.query(`select join_waitlist($1,$2,$3,'Maria Espera','+5511944440003')`, [prof1, svc1, d4]));
+  await assert.rejects(as('anon', null, () => db.query(`select join_waitlist($1,$2,$3,'Maria Espera','+5511944440003')`, [prof1, svc1, d4])), /policy/);
+  await assert.rejects(as('anon', null, () => db.query(`select * from waitlist`)), /permission denied/);
+  await as('anon', null, () => db.query(`select cancel_booking($1)`, [b.token]));
+  assert.equal((await one(`select status from waitlist where phone = '+5511944440003'`)).status, 'notified');
+  assert.ok((await one(`select body from notifications where kind = 'waitlist' and title like 'Vaga%' order by created_at desc limit 1`)).body.includes('Maria'));
+  // outra barbearia não vê a lista
+  assert.equal((await as('authenticated', '44444444-4444-4444-4444-444444444444', () => db.query(`select * from waitlist`))).rows.length, 0);
+  await db.query(`select set_config('request.headers', '', false)`);
+});
+
+test('aniversário: aviso no dia, uma vez, só no Salão completo', async () => {
+  const c = (await one(`select id from clients where shop_id = $1 limit 1`, [shop1])).id;
+  await as('authenticated', U1, () => db.query(`update clients set birthday = to_char(now() at time zone 'America/Sao_Paulo', 'MM-DD') where id = $1`, [c]));
+  await assert.rejects(as('authenticated', U1, () => db.query(`update clients set birthday = '13-45' where id = $1`, [c])));
+  await db.query(`select _birthday_notes()`); await db.query(`select _birthday_notes()`);
+  assert.equal((await one(`select count(*)::int n from notifications where kind = 'birthday' and client_id = $1`, [c])).n, 1);
 });

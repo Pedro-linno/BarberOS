@@ -15,8 +15,38 @@
     const id = ctx.shop.id;
     return {
       appts: S.rows('appointments', id), svcs: S.rows('services', id).sort((a, b) => a.sort - b.sort), clients: S.rows('clients', id),
-      pays: S.rows('payments', id), blocks: S.rows('blocks', id), notes: S.rows('notifications', id), gallery: S.rows('gallery', id)
+      pays: S.rows('payments', id), blocks: S.rows('blocks', id), notes: S.rows('notifications', id), gallery: S.rows('gallery', id),
+      wait: S.rows('waitlist', id)
     };
+  }
+  const first = (n) => String(n || '').split(' ')[0];
+  const ddmm = (ymd) => ymd.split('-').reverse().slice(0, 2).join('/');
+  const linkOf = (ctx) => 'https://' + publicUrl(ctx.profile.slug);
+
+  /* Lista de espera (Salão completo): quem quer horário num dia cheio; avisar pelo WhatsApp com 1 toque. */
+  function WaitlistCard({ ctx, D, date, title }) {
+    const tz = ctx.shop.timezone, t = today(tz);
+    const items = D.wait.filter((w) => ['waiting', 'notified'].includes(w.status) && w.date >= t && (!date || w.date === date)).sort((a, b) => (a.status === 'notified' ? -1 : 1) - (b.status === 'notified' ? -1 : 1) || a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at));
+    if (!items.length) return null;
+    const svcN = mapBy(D.svcs);
+    const msg = (w) => `Olá ${first(w.name)}! Aqui é ${first(ctx.mine.display_name)} da ${ctx.shop.name}. ${w.slot_at ? `Abriu um horário dia ${ddmm(w.date)} às ${C.hmOf(w.slot_at, tz)}` : `Você está na nossa lista de espera do dia ${ddmm(w.date)}`}. Quer garantir? Reserve aqui: ${linkOf(ctx)}`;
+    return html`<div class="card"><div class="card-h"><h2 class="t3">${title || 'Lista de espera'}</h2><span class="badge plain">${items.length}</span></div>
+      <div class="list" style="margin-top:6px">${items.slice(0, 6).map((w) => html`<div class="li" style="cursor:default" key=${w.id}>
+        <span class="main-t"><b>${w.name}</b><span>${ddmm(w.date)}${w.service_id && svcN[w.service_id] ? ' · ' + svcN[w.service_id].name : ''}${w.status === 'notified' ? html` · <span style="color:var(--acc-text);display:inline">vaga aberta${w.slot_at ? ' às ' + C.hmOf(w.slot_at, tz) : ''}</span>` : ''}</span></span>
+        <a class="btn sec sm" href=${waLink(w.phone, msg(w))} target="_blank" rel="noopener" onClick=${() => w.status === 'waiting' && S.setWaitlist(w.id, 'notified')}><${Icon} n="message-circle" s="s" />Avisar</a>
+        <button class="ibtn sm" aria-label=${'Tirar ' + w.name + ' da lista'} title="Tirar da lista" onClick=${() => { S.setWaitlist(w.id, 'removed'); toast('Removido da lista'); }}><${Icon} n="x" s="s" /></button></div>`)}</div></div>`;
+  }
+
+  /* Aniversariantes (Salão completo): hoje e próximos 7 dias, com mensagem pronta oferecendo horário. */
+  function BirthdayCard({ ctx, D }) {
+    const t = today(ctx.shop.timezone);
+    const list = D.clients.map((c) => ({ c, in: c.anonymized ? false : C.birthdayIn(c.birthday, t, 7) })).filter((x) => x.in !== false).sort((a, b) => a.in - b.in);
+    if (!list.length) return null;
+    const msg = (c) => `Feliz aniversário, ${first(c.name)}! 🎉 A ${ctx.shop.name} quer comemorar com você: que tal um corte novo nesta semana? Escolha seu horário: ${linkOf(ctx)}`;
+    return html`<div class="card"><div class="card-h"><h2 class="t3">Aniversariantes</h2><${Icon} n="heart" s="s" cls="acc" /></div>
+      <div class="list" style="margin-top:6px">${list.slice(0, 6).map(({ c, in: d }) => html`<div class="li" style="cursor:default" key=${c.id}><${Avatar} name=${c.name} />
+        <span class="main-t"><b>${c.name}</b><span>${d === 0 ? html`<span style="color:var(--acc-text);font-weight:700;display:inline">Hoje</span>` : d === 1 ? 'Amanhã' : `Em ${d} dias`} · ${c.birthday.split('-').reverse().join('/')}</span></span>
+        ${c.phone && html`<a class="btn sec sm" href=${waLink(c.phone, msg(c))} target="_blank" rel="noopener"><${Icon} n="message-circle" s="s" />Parabéns</a>`}</div>`)}</div></div>`;
   }
   /* vagas livres sem sobreposição (para o indicador do dia) */
   function freeCount(prof, ymd, svcs, appts, blocks) {
@@ -117,6 +147,8 @@
               <button class="ibtn" aria-label="Copiar link" onClick=${() => copyLink(slug)}><${Icon} n="copy" /></button></div>
             <div class="row g8" style="margin-top:12px"><a class="btn sec sm grow" href=${'#b-' + slug}><${Icon} n="eye" s="s" />Ver página</a><button class="btn sec sm grow" onClick=${() => open('share', {})}><${Icon} n="share-2" s="s" />Compartilhar</button></div>
           </div>
+          ${C.can(ctx.shop, 'espera') && html`<${WaitlistCard} ctx=${ctx} D=${D} />`}
+          ${C.can(ctx.shop, 'aniversario') && html`<${BirthdayCard} ctx=${ctx} D=${D} />`}
           ${D.notes.filter((n) => !n.read_at).length > 0 && html`<a class="card pad row g8 link" href="#notificacoes" style="text-decoration:none"><span class="qi" style="width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc)"><${Icon} n="bell-ring" s="s" /></span>
             <span class="grow"><b class="sm">${D.notes.filter((n) => !n.read_at).length === 1 ? '1 notificação nova' : `${D.notes.filter((n) => !n.read_at).length} notificações novas`}</b><span class="xs mut" style="display:block">${(D.notes.filter((n) => !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || {}).body}</span></span><${Icon} n="chevron-right" s="s" /></a>`}
         </div>
@@ -163,7 +195,8 @@
         ${view === 'day' && html`<div style="margin-top:12px"><${DateStrip} value=${date} onChange=${setDate} start=${weekStart} days=${7} tz=${tz} markFn=${(d) => mine.some((a) => a.status !== 'cancelled' && C.ymdOf(a.start_at, tz) === d)} /></div>`}
       </div>
       ${view === 'day' && html`<div class="row between" style="margin-bottom:12px"><b>${window.UI.cap(longDate(date))}</b><span class="sm mut num">${dayAppts.filter((a) => a.status !== 'cancelled').length} atend. · ${C.fmtBRL(dayTotal)}</span></div>
-        <${DayTimeline} date=${date} tz=${tz} prof=${prof} appts=${dayAppts} allAppts=${D.appts} blocks=${D.blocks} svcs=${D.svcs} svc=${svc} cli=${cli} open=${open} />`}
+        <${DayTimeline} date=${date} tz=${tz} prof=${prof} appts=${dayAppts} allAppts=${D.appts} blocks=${D.blocks} svcs=${D.svcs} svc=${svc} cli=${cli} open=${open} />
+        ${C.can(ctx.shop, 'espera') ? html`<div style="margin-top:16px"><${WaitlistCard} ctx=${ctx} D=${D} date=${date} title="Lista de espera deste dia" /></div>` : ''}`}
       ${view === 'week' && html`<${Week} start=${weekStart} tz=${tz} appts=${mine} svc=${svc} cli=${cli} open=${open} pick=${(d) => { setDate(d); setView('day'); }} prof=${prof} />`}
       ${view === 'month' && html`<${Month} date=${date} tz=${tz} appts=${mine} prof=${prof} pick=${(d) => { setDate(d); setView('day'); }} />`}
     </div>`;
@@ -448,6 +481,8 @@
         <div class="card kpi" style="padding:12px"><span class="v num" style="font-size:20px">${C.fmtBRL(st.spent)}</span><span class="d">Gasto total</span></div>
         <div class="card kpi" style="padding:12px"><span class="v num" style="font-size:20px">${st.last ? shortDate(C.ymdOf(st.last, tz)) : '—'}</span><span class="d">Última visita</span></div>
       </div>
+      ${C.can(ctx.shop, 'aniversario') ? html`<div style="margin-top:16px"><${BirthdayInput} value=${c.birthday || ''} onSave=${(v) => { S.update('clients', c.id, { birthday: v }); toast(v ? 'Aniversário salvo' : 'Aniversário removido'); }} /></div>`
+        : html`<div style="margin-top:16px"><${window.UI.Locked} feature="aniversario" compact /></div>`}
       <div style="margin-top:16px"><${Textarea} label="Observações internas" placeholder="Preferências, máquina, alergias a produtos…" value=${notes} onInput=${setNotes} max=${1000} hint="Visível só para a equipe" onBlur=${() => { if (notes !== (c.notes || '')) { S.update('clients', c.id, { notes }); toast('Observação salva'); } }} /></div>
       <h3 class="t3" style="margin:20px 0 8px">Histórico</h3>
       <div class="card list">${hist.length ? hist.map((a) => html`<button class="li" key=${a.id} onClick=${() => open('appt', { id: a.id })}><span class="main-t"><b>${(svc[a.service_id] || {}).name}</b><span class="num">${shortDate(C.ymdOf(a.start_at, tz))}/${C.ymdOf(a.start_at, tz).slice(0, 4)} · ${C.hmOf(a.start_at, tz)}</span></span><span class="num sm">${C.fmtBRL(a.price_cents)}</span><${Status} s=${a.status} /></button>`) : html`<${Empty} title="Sem histórico" />`}</div>
@@ -456,7 +491,50 @@
     </${Sheet}>`;
   }
 
+  /* Aniversário: só dia e mês (menos dado pessoal guardado). */
+  function BirthdayInput({ value, onSave }) {
+    const [d, setD] = useState(value ? value.slice(3) : ''), [m, setM] = useState(value ? value.slice(0, 2) : '');
+    const save = (dd, mm) => { if (!dd && !mm) return value && onSave(''); if (!dd || !mm) return; const v = `${mm}-${dd}`; if (v !== value) onSave(v); };
+    const days = Array.from({ length: 31 }, (_, i) => C.pad(i + 1));
+    return html`<div class="field"><label>Aniversário <span class="xs mut2">(dia e mês)</span></label><div class="row g8">
+      <select class="inp" style="width:90px" aria-label="Dia" value=${d} onChange=${(e) => { setD(e.target.value); save(e.target.value, m); }}><option value="">Dia</option>${days.map((x) => html`<option value=${x}>${+x}</option>`)}</select>
+      <select class="inp grow" aria-label="Mês" value=${m} onChange=${(e) => { setM(e.target.value); save(d, e.target.value); }}><option value="">Mês</option>${MON.map((x, i) => html`<option value=${C.pad(i + 1)}>${x}</option>`)}</select>
+      ${value && html`<button class="ibtn sm" aria-label="Remover aniversário" onClick=${() => { setD(''); setM(''); onSave(''); }}><${Icon} n="x" s="s" /></button>`}</div>
+      <p class="hint">No dia, você recebe um aviso com a mensagem de parabéns pronta para enviar.</p></div>`;
+  }
+
   /* =================================================================== FINANCEIRO */
+  /* Relatório do mês por cadeira (plano Profissional+) */
+  function MonthReport({ ctx, D }) {
+    const tz = ctx.shop.timezone, t = today(tz);
+    const months = [0, 1, 2, 3, 4, 5].map((k) => { const { y, m } = dParts(t); const d = new Date(Date.UTC(y, m - 1 - k, 1)); return `${d.getUTCFullYear()}-${C.pad(d.getUTCMonth() + 1)}`; });
+    const [mo, setMo] = useState(months[0]);
+    if (!C.can(ctx.shop, 'relatorio')) return html`<div style="margin-bottom:16px"><${window.UI.Locked} feature="relatorio" /></div>`;
+    const [y, m] = mo.split('-').map(Number); const from = `${mo}-01`, to = `${mo}-${C.pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+    const rows = ctx.pros.map((p) => {
+      const f = C.finance({ appointments: D.appts, payments: D.pays, services: D.svcs, from, to, tz, professionalId: p.id });
+      const noShow = D.appts.filter((a) => a.professional_id === p.id && a.status === 'no_show' && C.ymdOf(a.start_at, tz) >= from && C.ymdOf(a.start_at, tz) <= to).length;
+      return { p, f, noShow };
+    }).filter((r) => r.p.active !== false || r.f.realized > 0);
+    const total = rows.reduce((a, r) => a + r.f.realized, 0), max = Math.max(1, ...rows.map((r) => r.f.realized));
+    const label = (k) => { const [yy, mm] = k.split('-').map(Number); return (MON[mm - 1].replace(/^./, (c) => c.toUpperCase())) + (yy !== +t.slice(0, 4) ? ' ' + yy : ''); };
+    const csv = () => {
+      const lines = [['Cadeira', 'Atendimentos', 'Faltas', 'Recebido (R$)', 'Ticket médio (R$)'].join(';'),
+        ...rows.map((r) => [r.p.display_name, r.f.completed, r.noShow, (r.f.realized / 100).toFixed(2).replace('.', ','), (r.f.avgTicket / 100).toFixed(2).replace('.', ',')].join(';'))];
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = `relatorio-${mo}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    return html`<div class="card pad" style="margin-bottom:16px">
+      <div class="row between wrap g8" style="margin-bottom:12px"><div><h2 class="t3">Relatório do mês por cadeira</h2><p class="xs mut2" style="margin:2px 0 0">Quanto cada cadeira rendeu, pelo dia do recebimento.</p></div>
+        <div class="row g8"><select class="inp" style="width:auto;min-height:38px" value=${mo} onChange=${(e) => setMo(e.target.value)} aria-label="Mês">${months.map((k) => html`<option value=${k}>${label(k)}</option>`)}</select>
+        <button class="btn ghost sm" onClick=${csv} title="Baixar planilha (CSV)"><${Icon} n="download" s="s" />CSV</button></div></div>
+      <div class="rep">
+        <div class="rep-h xs mut2"><span>Cadeira</span><span>Atend.</span><span>Faltas</span><span>Ticket</span><span>Recebido</span></div>
+        ${rows.map((r) => html`<div class="rep-r" key=${r.p.id}><span class="rep-n"><b>${r.p.display_name}</b><span class="hbar"><i style=${`width:${(r.f.realized / max) * 100}%`}></i></span></span>
+          <span class="num">${r.f.completed}</span><span class="num">${r.noShow}</span><span class="num">${C.fmtBRL(r.f.avgTicket)}</span><b class="num">${C.fmtBRL(r.f.realized)}</b></div>`)}
+        <div class="rep-r tot"><span><b>Total do mês</b></span><span class="num">${rows.reduce((a, r) => a + r.f.completed, 0)}</span><span class="num">${rows.reduce((a, r) => a + r.noShow, 0)}</span><span></span><b class="num">${C.fmtBRL(total)}</b></div>
+      </div></div>`;
+  }
+
   function Finance({ ctx, open }) {
     const D = useShopData(ctx); const tz = ctx.shop.timezone, t = today(tz);
     const [per, setPer] = useState('30d'); const [from, setFrom] = useState(C.addDays(t, -29)); const [to, setTo] = useState(t);
@@ -492,6 +570,7 @@
         <div class="card kpi"><span class="d">Ticket médio</span><span class="v num">${C.fmtBRL(f.avgTicket)}</span><span class="d">por atendimento pago</span></div>
       </div>
 
+      ${hasData && html`<${MonthReport} ctx=${ctx} D=${D} />`}
       ${!hasData ? html`<div class="card"><${Empty} icon="chart-column" title="Sem dados ainda" text="Quando você concluir atendimentos e registrar pagamentos, o gráfico aparece aqui com números reais." /></div>` : html`
       <div class="grid dash">
         <div class="stack">

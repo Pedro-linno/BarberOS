@@ -60,6 +60,8 @@
   /* ---------- mapeamento banco <-> app ---------- */
   const M = {
     shop: (r) => ({ id: r.id, name: r.name, city: r.city || '', address: r.address || '', whatsapp: r.whatsapp || '', instagram: r.instagram || '', timezone: r.timezone, test: r.is_test, demo: r.is_test,
+      // servidor ainda sem planos: segue como hoje (sem limite de cadeiras e sem recursos que dependem do banco novo)
+      plan: 'plan' in r ? r.plan : 'profissional', founder_left: !!r.founder_left, plansOnServer: 'plan' in r,
       policy: { autoConfirm: r.auto_confirm, allowCancel: r.allow_client_cancel, cancelMinHours: r.cancel_min_hours, allowReschedule: r.allow_client_reschedule, rescheduleMinHours: r.reschedule_min_hours } }),
     shopOut: (p) => {
       const o = {}; for (const k of ['name', 'city', 'address', 'instagram']) if (k in p) o[k] = p[k] || null;
@@ -74,7 +76,8 @@
     prof: (r, hours, exc, tz) => ({ id: r.id, shop_id: r.shop_id, user_id: r.user_id, display_name: r.display_name, specialty: r.specialty || '', active: r.active, sort: r.sort, schedule: M.schedule(r, hours, exc, tz) }),
     profile: (r) => ({ professional_id: r.professional_id, shop_id: r.shop_id, slug: r.slug, bio: r.bio || '', avatar: r.avatar_url || '', banner: r.banner_url || '', accent: r.accent_color, published: r.published, welcome: r.welcome || '' }),
     service: (r) => ({ id: r.id, shop_id: r.shop_id, name: r.name, description: r.description || '', category: r.category, price_cents: r.price_cents, duration_min: r.duration_min, photo: r.photo_url || '', active: r.active !== false, sort: r.sort, created_at: r.created_at }),
-    client: (r) => ({ id: r.id, shop_id: r.shop_id, name: r.name, phone: r.phone || '', notes: r.notes || '', favorite: r.favorite, anonymized: r.anonymized, created_at: iso(r.created_at) }),
+    client: (r) => ({ id: r.id, shop_id: r.shop_id, name: r.name, phone: r.phone || '', notes: r.notes || '', favorite: r.favorite, anonymized: r.anonymized, birthday: r.birthday || '', created_at: iso(r.created_at) }),
+    wait: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, service_id: r.service_id, date: r.date, name: r.name, phone: r.phone, status: r.status, slot_at: iso(r.slot_at), created_at: iso(r.created_at) }),
     appt: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, service_id: r.service_id, client_id: r.client_id, start_at: iso(r.start_at), end_at: iso(r.end_at), status: r.status, price_cents: r.price_cents, source: r.source, notify_opt_in: r.notify_opt_in, cancelled_by: r.cancelled_by, cancelled_at: iso(r.cancelled_at), created_at: iso(r.created_at) }),
     pay: (r) => ({ id: r.id, shop_id: r.shop_id, appointment_id: r.appointment_id, amount_cents: r.amount_cents, method: r.method, paid_at: iso(r.paid_at), voided: r.voided }),
     block: (r) => ({ id: r.id, shop_id: r.shop_id, professional_id: r.professional_id, start_at: iso(r.start_at), end_at: iso(r.end_at), reason: r.reason || '' }),
@@ -122,12 +125,14 @@
           q(sb.from('gallery_items').select('*').eq('shop_id', sid).order('sort')),
           q(sb.from('notification_jobs').select('id,appointment_id,kind,run_at,status').eq('status', 'pending').gte('run_at', nowIso()).order('run_at').limit(50))
         ]);
+        // lista de espera: tabela nova; se o servidor ainda não tiver, segue sem ela
+        const wl = await sb.from('waitlist').select('*').eq('shop_id', sid).gte('date', C.ymdOf(new Date())).order('created_at').limit(500).then((r) => (r.error ? [] : r.data), () => []);
         const tz = shop.timezone;
         cache = {
           shop: M.shop(shop), role: mem[0].role, sid,
           pros: pros.map((p) => M.prof(p, hours, exc, tz)), profiles: profs.map(M.profile), services: svcs.map(M.service), clients: cls.map(M.client),
           appointments: apps.map(M.appt), payments: pays.map(M.pay), blocks: blocks.map(M.block), notifications: notes.map(M.note), gallery: gal.map(M.gallery),
-          jobs: jobs.map((j) => ({ ...j, run_at: iso(j.run_at), shop_id: sid }))
+          jobs: jobs.map((j) => ({ ...j, run_at: iso(j.run_at), shop_id: sid })), waitlist: wl.map(M.wait)
         };
         subscribeShop(sid);
       } catch (e) { console.error(e); window.UI && window.UI.fail(friendly(e)); if (!cache) cache = { shop: null, failed: true }; }
@@ -179,7 +184,7 @@
       pc[slug] = { at: Date.now(), value: {
         profile: { slug: pg.slug, bio: pg.bio || '', avatar: pg.avatar_url || '', banner: pg.banner_url || '', accent: pg.accent_color, welcome: pg.welcome || '', published: true },
         prof: teamM.find((t) => t.id === pg.professional_id) || mk({ id: pg.professional_id, shop_id: pg.shop_id, display_name: pg.display_name, specialty: pg.specialty, sort: 0 }),
-        shop: { id: pg.shop_id, name: pg.shop_name, city: pg.city || '', address: pg.address || '', whatsapp: pg.whatsapp || '', instagram: pg.instagram || '', timezone: tz, test: pg.is_test, demo: pg.is_test,
+        shop: { id: pg.shop_id, name: pg.shop_name, city: pg.city || '', address: pg.address || '', whatsapp: pg.whatsapp || '', instagram: pg.instagram || '', timezone: tz, test: pg.is_test, demo: pg.is_test, plan: 'plan' in pg ? pg.plan : 'profissional',
           policy: { allowCancel: pg.allow_client_cancel, cancelMinHours: pg.cancel_min_hours, allowReschedule: pg.allow_client_reschedule, rescheduleMinHours: pg.reschedule_min_hours } },
         services: svcs.map(M.service), team: teamM, gallery: gal.map(M.gallery)
       } };
@@ -206,7 +211,9 @@
   const memberOf = (pid) => cache && cache.pros && cache.pros.some((p) => p.id === pid);
 
   const slugCache = {};
-  let vapidKey = null;
+  let vapidKey = null, founderSpots = null;
+  const loadFounder = () => sb.rpc('founder_spots_left').then(({ data, error }) => { if (!error && typeof data === 'number') { founderSpots = data; emit('plans'); } }, () => {});
+  loadFounder();
   const loadVapid = () => sb.rpc('get_vapid_public_key').then(({ data }) => { if (data && data !== vapidKey) { vapidKey = data; emit('push'); } else if (!data) setTimeout(loadVapid, 30000); }, () => setTimeout(loadVapid, 30000));
   loadVapid();
   const Store = {
@@ -267,6 +274,19 @@
       return { user, role: cache.role, shop: cache.shop, pros: cache.pros, mine, profile: cache.profiles.find((p) => p.professional_id === mine.id) || { slug: '', accent: '#F9A21B' } };
     },
     rows(table) { return (cache && cache[table]) || []; },
+
+    /* ---------- Planos (cobrança ainda não ativa) ---------- */
+    founderLeft() { return founderSpots; },
+    planAvailable(plan) { return !!C.PLANS[plan] && (plan !== 'fundador' || founderSpots === null || founderSpots > 0); },
+    async setPlan(shopId, plan) { await q(sb.rpc('set_plan', { p_shop: shopId, p_plan: plan })); await loadShop(); await loadP; loadFounder(); },
+    async joinWaitlist({ professional_id, service_id, date, name, phone }) {
+      const ph = C.normalizePhoneBR(phone); if (!ph) throw err('Telefone inválido. Use DDD + número.');
+      return q(sb.rpc('join_waitlist', { p_professional: professional_id, p_service: service_id || null, p_date: date, p_name: String(name || '').trim(), p_phone: ph }));
+    },
+    setWaitlist(id, status) {
+      const r = (cache && cache.waitlist || []).find((x) => x.id === id); if (!r) return;
+      r.status = status; emit('local'); bg(sb.from('waitlist').update({ status }).eq('id', id));
+    },
     slugTaken(slug, exceptProf) {
       if (cache && cache.profiles && cache.profiles.some((p) => p.slug === slug && p.professional_id !== exceptProf)) return true;
       if (cache && cache.profiles && cache.profiles.some((p) => p.slug === slug && p.professional_id === exceptProf)) return false;
@@ -289,6 +309,7 @@
         q(sb.from('public_profiles').update({ bio: input.bio || null, avatar_url: avatar || null, banner_url: banner || null }).eq('professional_id', pid)),
         q(sb.from('notifications').insert({ shop_id: sid, kind: 'system', title: 'Bem-vindo ao AgendCort', body: 'Cadastre seus serviços e compartilhe seu link para receber reservas.' }))
       ]);
+      if (input.plan) await sb.rpc('set_plan', { p_shop: sid, p_plan: input.plan }).then(() => {}, () => {}); // plano escolhido na vitrine
       await loadShop();
       return { shop: cache.shop };
     },
@@ -478,7 +499,7 @@
     if (table === 'gallery') { const image = await up(r.image, r.shop_id, 'gallery'); if (image !== r.image) { r.image = image; emit('local'); }
       return { id: r.id, shop_id: r.shop_id, image_url: image, caption: r.caption || null, sort: r.sort || 0 }; }
     if (table === 'blocks') return { id: r.id, shop_id: r.shop_id, professional_id: r.professional_id || null, start_at: r.start_at, end_at: r.end_at, reason: r.reason || null };
-    if (table === 'clients') return { id: r.id, shop_id: r.shop_id, name: r.name, phone: r.phone || null, notes: r.notes || null, favorite: !!r.favorite };
+    if (table === 'clients') return { id: r.id, shop_id: r.shop_id, name: r.name, phone: r.phone || null, notes: r.notes || null, favorite: !!r.favorite, ...(r.birthday ? { birthday: r.birthday } : {}) };
     const { created_at, ...rest } = r; return rest;
   }
   async function outPatch(table, r, patch) {
@@ -492,6 +513,7 @@
     if (table === 'clients') {
       for (const k of ['name', 'favorite', 'anonymized']) if (k in patch) o[k] = patch[k];
       if ('phone' in patch) o.phone = patch.phone || null; if ('notes' in patch) o.notes = patch.notes || null;
+      if ('birthday' in patch) o.birthday = patch.birthday || null;
       return o;
     }
     if (table === 'gallery') {

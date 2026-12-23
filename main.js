@@ -5,11 +5,11 @@
   const { html, h, useState, useEffect, Icon, Brand, Avatar, Toasts, Sheet, toast, copyText, copyLink, isPreview, linkLive, SITE, PREVIEW_MSG, useStore, publicUrl, fail } = window.UI;
   const Sc = window.Screens, P = window.PublicUI, { Settings } = window.SettingsUI;
 
-  const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes'];
+  const PRIVATE = ['inicio', 'agenda', 'servicos', 'clientes', 'financeiro', 'notificacoes', 'ajustes', 'plano'];
   const NAV = [['inicio', 'house', 'Início'], ['agenda', 'calendar', 'Agenda'], ['servicos', 'scissors', 'Serviços'], ['clientes', 'users', 'Clientes'], ['financeiro', 'chart-column', 'Faturamento']];
   const GROUPS = [['Operação', [['inicio', 'house', 'Início'], ['agenda', 'calendar', 'Agenda'], ['clientes', 'users', 'Clientes']]],
     ['Negócio', [['servicos', 'scissors', 'Serviços'], ['financeiro', 'chart-column', 'Faturamento']]],
-    ['Conta', [['notificacoes', 'bell', 'Notificações'], ['ajustes', 'settings', 'Ajustes']]]];
+    ['Conta', [['notificacoes', 'bell', 'Notificações'], ['plano', 'crown', 'Meu plano'], ['ajustes', 'settings', 'Ajustes']]]];
   const route = () => decodeURIComponent((location.hash || '').replace(/^#/, ''));
 
   function useTheme() {
@@ -118,7 +118,8 @@
     const screen = {
       inicio: html`<${Sc.Dashboard} ...${props} />`, agenda: html`<${Sc.Agenda} ...${props} />`, servicos: html`<${Sc.Services} ...${props} />`,
       clientes: html`<${Sc.Clients} ...${props} />`, financeiro: html`<${Sc.Finance} ...${props} />`, notificacoes: html`<${Sc.Notifications} ...${props} />`,
-      ajustes: html`<${Settings} ctx=${ctx} theme=${theme} setTheme=${setTheme} />`
+      ajustes: html`<${Settings} ctx=${ctx} theme=${theme} setTheme=${setTheme} />`,
+      plano: html`<${Settings} key="plano" ctx=${ctx} theme=${theme} setTheme=${setTheme} initial="plano" />`
     }[r];
     const M = modal && {
       appt: Sc.ApptSheet, newAppt: Sc.NewApptSheet, block: Sc.BlockSheet, service: Sc.ServiceSheet, client: Sc.ClientSheet, share: ShareSheet

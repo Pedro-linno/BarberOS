@@ -66,6 +66,35 @@
     const mh = Math.round(h * 0.92), mw = Math.round(mh * 1.3);
     return html`<span class="logo-c" role="img" aria-label=${alt} style=${`--lh:${h}px`}><img class="logo mark" src="img/logo-mark.webp" width=${mw} height=${mh} alt="" decoding="async" /><span class="wm" aria-hidden="true">Agend<b>Cort</b></span></span>`;
   }
+  /* Recurso de plano superior: explica o que é e leva para a tela de planos. */
+  function Locked({ feature, compact }) {
+    const C = window.Core, pl = C.minPlanFor(feature);
+    return html`<div class=${'card lock' + (compact ? ' pad' : ' pad-l')}><span class="lock-ic"><${Icon} n="crown" s="s" /></span>
+      <div class="grow"><b>${C.FEATURES[feature]}</b><p class="sm mut" style="margin:2px 0 0">Faz parte do plano <b>${pl.name}</b> (${brl(pl.price)}${pl.perChair ? ' por cadeira' : ''}/mês).</p></div>
+      <a class="btn sec sm" href="#plano">Ver planos</a></div>`;
+  }
+  /* Cartões dos 3 planos (página inicial e Meu plano). action(plan) devolve { label, onClick, href, disabled, note }. */
+  function PlanCards({ current, founderLeft, action }) {
+    const C = window.Core;
+    return html`<div class="plans">${C.PLAN_ORDER.map((k) => { const p = C.PLANS[k], a = action(p) || {}, cur = current === k;
+      const extra = k === 'fundador' ? [] : C.PLANS[C.PLAN_ORDER[C.PLAN_ORDER.indexOf(k) - 1]].features;
+      return html`<article class=${'plan' + (k === 'profissional' ? ' hot' : '') + (cur ? ' cur' : '')} key=${k}>
+        ${k === 'profissional' && !cur && html`<span class="plan-flag">Mais escolhido</span>`}${cur && html`<span class="plan-flag cur">Seu plano</span>`}
+        <h3 class="t3">${p.name}</h3>
+        <div class="plan-price"><b>${brl(p.price)}</b><span>/mês${p.perChair ? ' por cadeira' : ''}</span></div>
+        <p class="sm mut plan-pitch">${p.pitch}</p>
+        ${p.founder && html`<p class="plan-spots">${founderLeft == null ? 'Vagas limitadas' : founderLeft > 0 ? html`<b>Restam ${founderLeft}</b> de ${C.FOUNDER_LIMIT} vagas` : 'Vagas esgotadas'}</p>`}
+        <ul class="plan-feat">
+          ${k !== 'fundador' && html`<li class="mut"><${Icon} n="check" s="s" />Tudo do ${C.PLANS[C.PLAN_ORDER[C.PLAN_ORDER.indexOf(k) - 1]].name}</li>`}
+          ${p.features.filter((f) => !extra.includes(f)).map((f) => html`<li><${Icon} n="check" s="s" />${C.FEATURES[f]}${f === 'confirmacao' ? html` <span class="xs mut2">(push; WhatsApp em breve)</span>` : ''}</li>`)}
+          <li><${Icon} n="users" s="s" />${p.maxChairs ? p.maxChairs + ' cadeira' : 'Cadeiras ilimitadas'}</li>
+        </ul>
+        ${a.href ? html`<a class=${'btn ' + (k === 'profissional' ? 'pri' : 'sec')} href=${a.href} onClick=${a.onClick}>${a.label}</a>`
+          : html`<button class=${'btn ' + (cur ? 'ghost' : k === 'profissional' ? 'pri' : 'sec')} disabled=${a.disabled || cur} onClick=${a.onClick}>${cur ? 'Plano atual' : a.label}</button>`}
+        ${a.note && html`<p class="xs mut2" style="margin:8px 0 0;text-align:center">${a.note}</p>`}
+      </article>`; })}</div>`;
+  }
+  const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: c % 100 ? 2 : 0 });
   function Brand({ href = '#inicio', h = 44 }) {
     return html`<a class="brand" href=${href} aria-label=${APP + ' — início'}><${Logo} h=${h} /></a>`;
   }
@@ -411,7 +440,7 @@
   window.UI = {
     html, h, Fragment, useState, useEffect, useRef, useMemo, useCallback,
     WD, WDL, MON, CFG, pushReady, pushSupported, isIOS, isStandalone, subscribePush, currentPush, cap, today, longDate, shortDate, relDay, greet, initials, firstName, minsUntil, untilLabel, ago, haptic, waLink, publicUrl, copyLink, isPreview, linkLive, SITE, PREVIEW_MSG, dParts,
-    APP, Icon, Logo, Brand, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
+    APP, Icon, Logo, Brand, Locked, PlanCards, brl, Avatar, Toasts, toast, fail, copyText, Sheet, Confirm, Field, Input, Textarea, Select, PhoneInput, Switch, Seg, Status, Empty, Skel,
     ImageUpload, Cropper, autoCrop, checkFile, Spark, Ring, DateStrip, BarChart, LineChart, useStore, useNow, kfmt
   };
 })();

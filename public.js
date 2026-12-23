@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Core, S = window.Store;
-  const { html, useState, useEffect, useMemo, useRef, Icon, Logo, Brand, Avatar, Empty, Sheet, Confirm, Input, Textarea, PhoneInput, ImageUpload, DateStrip,
+  const { html, useState, useEffect, useMemo, useRef, Icon, Logo, Brand, Avatar, Empty, Sheet, Confirm, Input, Textarea, Select, PhoneInput, ImageUpload, DateStrip,
     useStore, useNow, toast, fail, copyText, haptic, today, longDate, shortDate, relDay, initials, firstName, waLink, publicUrl, WD, WDL } = window.UI;
   const { MiniPreview } = window.SettingsUI;
   const { svcPhoto } = window.Screens;
@@ -19,7 +19,7 @@
     const demo = async () => { setBusy(true); try { await S.enterDemo(); } catch (e) { fail(e); setBusy(false); } };
     const bars = [38, 52, 30, 61, 74, 92, 58];
     return html`<div class="land fadein">
-      <nav class="land-nav"><${Brand} href="#landing" h=${64} /><div class="row g8"><a class="btn ghost" href="#entrar">Entrar</a><a class="btn pri" href="#criar-conta">Criar conta</a></div></nav>
+      <nav class="land-nav"><${Brand} href="#landing" h=${64} /><div class="row g8"><a class="btn ghost hide-s" href="#planos" onClick=${(e) => { e.preventDefault(); document.getElementById('planos').scrollIntoView({ behavior: 'smooth' }); }}>Planos</a><a class="btn ghost" href="#entrar">Entrar</a><a class="btn pri" href="#criar-conta">Criar conta</a></div></nav>
       <section class="hero">
         <div>
           <span class="pill" style="margin-bottom:22px"><${Icon} n="scissors" s="s" cls="acc" />Para barbeiros independentes e barbearias</span>
@@ -52,6 +52,13 @@
            ['bell-ring', 'Avisos que chegam', 'Central de notificações no app e push no celular quando configurado, com lembretes 24h e 1h antes.'],
            ['chart-column', 'Faturamento de verdade', 'Recebido, previsto e ticket médio vindos da sua agenda. Cancelamento não vira receita.']]
           .map(([i, t, d]) => html`<div class="card"><span class="fi"><${Icon} n=${i} /></span><h3 class="t3">${t}</h3><p>${d}</p></div>`)}
+      </section>
+      <section class="pricing" id="planos">
+        <div class="pricing-h"><span class="pill"><${Icon} n="crown" s="s" cls="acc" />Planos</span><h2 class="t1">Um preço por cadeira. Sem fidelidade.</h2>
+          <p class="mut">Comece no Fundador enquanto houver vaga: o preço fica travado para sempre. Mude de plano quando quiser.</p></div>
+        <${window.UI.PlanCards} founderLeft=${S.founderLeft()} action=${(p) => ({ label: p.founder ? 'Garantir minha vaga' : 'Começar no ' + p.name, href: '#criar-conta',
+          onClick: () => { try { sessionStorage.setItem('agendcort:plan', p.id); } catch (e) {} }, note: p.founder && S.founderLeft() === 0 ? 'Vagas esgotadas: você começa no Profissional.' : '' })} />
+        <p class="xs mut2" style="text-align:center;margin-top:14px">Cadeira = profissional atendendo na agenda. Confirmação e lembretes chegam por notificação no celular do cliente; envio automático por WhatsApp em breve.</p>
       </section>
       <footer class="land-nav sm mut" style="padding-bottom:32px"><span>© ${new Date().getFullYear()} AgendCort</span><a href="#privacidade">Privacidade</a></footer>
     </div>`;
@@ -132,6 +139,7 @@
     const [f, setF] = useState({ displayName: user.pro_name || user.name, specialty: '', bio: '', avatar: '', banner: '', shopName: '', city: '', whatsapp: '', address: '', slug: suggestSlug(user.pro_name || user.name) });
     const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
     const [busy, setBusy] = useState(false);
+    const [plan, setPlan] = useState(() => { let p = null; try { p = sessionStorage.getItem('agendcort:plan'); } catch (e) {} return S.planAvailable(p) ? p : S.planAvailable('fundador') ? 'fundador' : 'profissional'; });
     const slugErr = C.slugError(f.slug, S.slugTaken(f.slug) ? [f.slug] : []);
     const steps = ['Seu perfil', 'Sua barbearia', 'Seu link'];
     const next = async () => {
@@ -140,7 +148,7 @@
       if (step < 2) { setStep(step + 1); haptic(); window.scrollTo(0, 0); return; }
       if (slugErr) return toast(slugErr, 'bad');
       setBusy(true);
-      try { await S.createShop({ ...f, whatsapp: f.whatsapp ? C.normalizePhoneBR(f.whatsapp) : '' }); toast(`Tudo pronto, ${firstName(f.displayName)}. Agora cadastre seus serviços.`); location.hash = '#inicio'; }
+      try { await S.createShop({ ...f, plan, whatsapp: f.whatsapp ? C.normalizePhoneBR(f.whatsapp) : '' }); try { sessionStorage.removeItem('agendcort:plan'); } catch (e) {} toast(`Tudo pronto, ${firstName(f.displayName)}. Agora cadastre seus serviços.`); location.hash = '#inicio'; }
       catch (e) { fail(e); setBusy(false); }
     };
     const p = { display_name: f.displayName, specialty: f.specialty, bio: f.bio, avatar: f.avatar, banner: f.banner, shop_name: f.shopName, city: f.city, slug: f.slug };
@@ -164,7 +172,11 @@
           ${step === 2 && html`
             <div class="field"><label for="ob-slug">Seu link</label><div class="prefix"><span>${window.UI.publicUrl("")}</span><input id="ob-slug" class="inp" value=${f.slug} onInput=${(e) => set('slug', C.slugify(e.target.value) || e.target.value.toLowerCase())} aria-invalid=${!!slugErr} autofocus /></div>
               ${slugErr ? html`<span class="err">${slugErr}</span>` : html`<span class="hint" style="color:var(--ok)">Disponível ✓</span>`}</div>
-            <div class="callout"><${Icon} n="clock" s="s" /><span>Começamos com segunda a sábado, 9h às 19h, almoço 12h–13h. Ajuste quando quiser em <b>Ajustes › Horários</b>.</span></div>`}
+            <div class="callout"><${Icon} n="clock" s="s" /><span>Começamos com segunda a sábado, 9h às 19h, almoço 12h–13h. Ajuste quando quiser em <b>Ajustes › Horários</b>.</span></div>
+            <div class="field"><label>Seu plano</label><div class="col g8">${C.PLAN_ORDER.map((k) => { const pl = C.PLANS[k], off = !S.planAvailable(k); return html`<button type="button" class="opt" aria-pressed=${plan === k} disabled=${off} onClick=${() => setPlan(k)}>
+              <span class="grow"><b>${pl.name}</b><span class="sm mut" style="display:block">${window.UI.brl(pl.price)}/mês${pl.perChair ? ' por cadeira' : ' · 1 cadeira'}${pl.founder ? (S.founderLeft() == null ? ' · vagas limitadas' : off ? ' · esgotado' : ` · restam ${S.founderLeft()} vagas`) : ''}</span></span>
+              <span class="ck">${plan === k && html`<${Icon} n="check" s="s" />`}</span></button>`; })}</div>
+              <span class="hint">A cobrança ainda não está ativa. Você pode mudar de plano depois em Meu plano.</span></div>`}
         </div>
         <div class="row g8" style="margin-top:18px">${step > 0 && html`<button class="btn sec lg" onClick=${() => setStep(step - 1)}>Voltar</button>`}<button class="btn pri lg grow" disabled=${busy} onClick=${next}>${busy ? html`<span class="spin"></span>` : step < 2 ? 'Continuar' : 'Criar minha página'}</button></div>
       </div>
@@ -307,13 +319,14 @@
           <${DateStrip} value=${date} onChange=${(d) => { setDate(d); setSlot(null); }} start=${t} days=${21} tz=${tz} disabledFn=${(d) => !(avail[d] || []).length} markFn=${(d) => (avail[d] || []).length} />
           <div style="margin-top:18px">${date && (avail[date] || []).length ? html`<p class="sm mut" style="margin:0 0 10px">${window.UI.cap(longDate(date))} · ${avail[date].length} horários</p>
             ${[['Manhã', 0, 720], ['Tarde', 720, 1080], ['Noite', 1080, 1440]].map(([l, a, b]) => { const list = avail[date].filter((s) => { const m = C.toMin(s.label); return m >= a && m < b; }); return list.length ? html`<div style="margin-bottom:14px"><div class="xs mut2" style="font-weight:600;margin-bottom:8px">${l}</div><div class="slots">${list.map((s) => html`<button class="slot" aria-pressed=${slot === s.start} onClick=${() => { setSlot(s.start); haptic(); }}>${s.label}</button>`)}</div></div>` : null; })}`
-            : loadingSlots ? html`<div class="slots">${Array.from({ length: 8 }, () => html`<div class="skel" style="height:46px"></div>`)}</div>` : html`<${Empty} icon="calendar-x" title="Sem horários livres" text="Tente outra data ou fale pelo WhatsApp." />`}</div>`}
+            : loadingSlots ? html`<div class="slots">${Array.from({ length: 8 }, () => html`<div class="skel" style="height:46px"></div>`)}</div>` : html`<${Empty} icon="calendar-x" title="Sem horários livres" text="Tente outra data ou fale pelo WhatsApp." />`}</div>
+          ${C.can(shop, 'espera') && html`<${WaitlistJoin} shop=${shop} prof=${prof} svc=${svc} tz=${tz} avail=${avail} />`}`}
         ${cur === 'you' && html`<h1 class="t1" style="margin-bottom:18px">Quase lá</h1>
           <div class="card pad" style="margin-bottom:16px"><div class="row">${svc.photo ? html`<img src=${svc.photo} alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover" />` : ''}<div class="grow"><b>${svc.name}</b><div class="sm mut num">${window.UI.cap(longDate(C.ymdOf(slot, tz)))} · ${C.hmOf(slot, tz)}</div><div class="sm mut">com ${prof.display_name}</div></div><span class="price">${C.fmtBRL(svc.price_cents)}</span></div></div>
           <div class="stack">
             <${Input} label="Seu nome" autocomplete="name" value=${f.name} onInput=${(v) => setF({ ...f, name: v })} error=${f.err.name} autofocus />
             <${PhoneInput} label="Celular (WhatsApp)" value=${f.phone} onInput=${(v) => setF({ ...f, phone: v })} error=${f.err.phone} />
-            ${pushSupported() && html`<label class="check"><input type="checkbox" checked=${f.notify} onChange=${(e) => setF({ ...f, notify: e.target.checked })} /><span>Quero lembretes neste aparelho, 24h e 1h antes.<br/><span class="sm mut">Pedimos permissão só depois que você confirmar.</span></span></label>`}
+            ${pushSupported() && html`<label class="check"><input type="checkbox" checked=${f.notify} onChange=${(e) => setF({ ...f, notify: e.target.checked })} /><span>${C.can(shop, 'lembrete') ? 'Quero a confirmação e lembretes neste aparelho, 24h e 1h antes.' : 'Quero receber a confirmação neste aparelho.'}<br/><span class="sm mut">Pedimos permissão só depois que você confirmar.</span></span></label>`}
             <p class="xs mut" style="margin:0">Usamos seu nome e telefone só para este atendimento. Sem cadastro, sem senha. <a href="#privacidade" class="acc">Privacidade</a></p>
           </div>`}
       </div>
@@ -323,6 +336,30 @@
           : html`<button class="btn pri lg" style=${cur === 'svc' ? 'flex:1' : ''} disabled=${!canNext} onClick=${() => go(step + 1)}>Continuar<${Icon} n="arrow-right" s="s" /></button>`}
       </div></div>
     </div>`;
+  }
+
+  /* Lista de espera (Salão completo): o dia está cheio? O cliente deixa nome e celular e é avisado se alguém cancelar. */
+  function WaitlistJoin({ shop, prof, svc, tz, avail }) {
+    const t = today(tz);
+    const days = Array.from({ length: 21 }, (_, i) => C.addDays(t, i));
+    const full = days.filter((d) => !(avail[d] || []).length && prof.schedule.hours[C.weekdayOf(d)] && prof.schedule.hours[C.weekdayOf(d)].enabled);
+    const [open, setOpen] = useState(false); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false);
+    const [f, setF] = useState({ date: full[0] || days[0], name: '', phone: '' });
+    if (ok) return html`<div class="callout ok" style="margin-top:16px"><${Icon} n="circle-check" s="s" /><span><b>Você está na lista de espera de ${shortDate(f.date)}.</b> Se alguém cancelar, ${firstName(prof.display_name)} te chama no WhatsApp.</span></div>`;
+    if (!open) return html`<button class="wl-cta" onClick=${() => setOpen(true)}><${Icon} n="hourglass" s="s" /><span class="grow"><b>Não achou o horário que queria?</b><span class="sm mut" style="display:block">Entre na lista de espera e seja avisado se abrir uma vaga.</span></span><${Icon} n="chevron-right" s="s" /></button>`;
+    const send = async () => {
+      if (f.name.trim().length < 2) return toast('Como podemos te chamar?', 'bad');
+      if (!C.normalizePhoneBR(f.phone)) return toast('Celular com DDD, ex.: (11) 98765-4321', 'bad');
+      setBusy(true);
+      try { await S.joinWaitlist({ shop_id: shop.id, professional_id: prof.id, service_id: svc && svc.id, date: f.date, name: f.name, phone: f.phone }); setOk(true); haptic(20); }
+      catch (e) { fail(e); } finally { setBusy(false); }
+    };
+    return html`<div class="card pad stack" style="margin-top:16px"><div class="row between"><b>Lista de espera</b><button class="ibtn sm" aria-label="Fechar" onClick=${() => setOpen(false)}><${Icon} n="x" s="s" /></button></div>
+      <${Select} label="Dia que você quer" value=${f.date} onChange=${(v) => setF({ ...f, date: v })} options=${days.map((d) => ({ value: d, label: window.UI.cap(longDate(d)) + ((avail[d] || []).length ? ' · tem horário livre' : '') }))} />
+      <${Input} label="Seu nome" autocomplete="name" value=${f.name} onInput=${(v) => setF({ ...f, name: v })} maxlength="80" />
+      <${PhoneInput} label="Celular (WhatsApp)" value=${f.phone} onInput=${(v) => setF({ ...f, phone: v })} />
+      <button class="btn pri" disabled=${busy} onClick=${send}>${busy ? html`<span class="spin"></span>` : 'Entrar na lista de espera'}</button>
+      <p class="xs mut" style="margin:0">Seu nome e celular ficam só com a barbearia, para avisar sobre esta vaga.</p></div>`;
   }
 
   function Receipt({ r, svc, prof, shop, onClose, compact }) {

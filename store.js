@@ -15,7 +15,7 @@
     set: (k, v) => { if (!canLS) { mem[k] = v; return; } localStorage.setItem(k, v); },
     del: (k) => { try { canLS ? localStorage.removeItem(k) : delete mem[k]; } catch (e) {} }
   };
-  const TABLES = ['users', 'shops', 'members', 'professionals', 'profiles', 'gallery', 'services', 'blocks', 'clients', 'appointments', 'payments', 'notifications', 'jobs'];
+  const TABLES = ['users', 'shops', 'members', 'professionals', 'profiles', 'gallery', 'services', 'blocks', 'clients', 'appointments', 'payments', 'notifications', 'jobs', 'waitlist'];
   const empty = () => { const d = { v: 1 }; for (const t of TABLES) d[t] = []; return d; };
   function load() {
     try { const s = raw.get(KEY); if (!s) return empty(); const d = JSON.parse(s); for (const t of TABLES) d[t] = d[t] || [];
@@ -113,7 +113,7 @@
       try { if (sessionStorage.getItem(DEMO_FLAG) === 'demo') { sessionStorage.removeItem(DEMO_FLAG); location.hash = '#landing'; location.reload(); } } catch (e) {}
     },
     async resetPassword() { throw err('Envio de e-mail indisponível no modo local. Conecte o Supabase Auth.'); },
-    async enterDemo() { await seedDemo(); location.hash = '#inicio'; },
+    async enterDemo() { await seedDemo(); birthdayNotes(); location.hash = '#inicio'; },
     nextFree(profId, svcId, fromYmd) {
       const prof = db.professionals.find((p) => p.id === profId), svc = db.services.find((s) => s.id === svcId);
       if (!prof || !svc) return null;
@@ -146,11 +146,42 @@
     rows(table, shopId) { return C.scoped(db, session(), table).filter((r) => !shopId || r.shop_id === shopId); },
     slugTaken(slug, exceptProf) { return db.profiles.some((p) => p.slug === slug && p.professional_id !== exceptProf); },
 
+    /* ============ Planos (cobrança ainda não ativa) ============ */
+    founderLeft() { return Math.max(0, C.FOUNDER_LIMIT - db.shops.filter((s) => s.plan === 'fundador' && !s.demo).length); },
+    planAvailable(plan) { return !!C.PLANS[plan] && (plan !== 'fundador' || Store.founderLeft() > 0); },
+    setPlan(shopId, plan) {
+      requireMember(shopId); const sh = db.shops.find((s) => s.id === shopId); const pl = C.PLANS[plan];
+      if (!pl) throw err('Plano inválido.');
+      if (plan === 'fundador' && sh.plan !== 'fundador') {
+        if (sh.founder_left) throw err('O preço de Fundador vale só enquanto você continua nele. Quem sai não volta para ele.');
+        if (Store.founderLeft() <= 0) throw err('As 50 vagas de Fundador acabaram.');
+        const n = db.professionals.filter((p) => p.shop_id === shopId && p.active !== false).length;
+        if (n > 1) throw err('O plano Fundador inclui 1 cadeira. Desative os outros profissionais antes.');
+      }
+      if (sh.plan === 'fundador' && plan !== 'fundador') sh.founder_left = true;
+      sh.plan = plan; sh.plan_since = nowIso(); commit();
+    },
+    /* ============ Lista de espera ============ */
+    async joinWaitlist({ shop_id, professional_id, service_id, date, name, phone }) {
+      const sh = db.shops.find((s) => s.id === shop_id); if (!sh || !C.can(sh, 'espera')) throw err('Lista de espera indisponível.');
+      const ph = C.normalizePhoneBR(phone); if (!ph) throw err('Telefone inválido. Use DDD + número.');
+      if (!name || name.trim().length < 2) throw err('Informe seu nome.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw err('Escolha o dia.');
+      db = load();
+      if (db.waitlist.some((x) => x.shop_id === shop_id && x.phone === ph && x.date === date && x.status === 'waiting')) throw err('Você já está na lista de espera desse dia.');
+      if (db.waitlist.filter((x) => x.shop_id === shop_id && x.date === date && x.status === 'waiting').length >= 30) throw err('A lista de espera desse dia está cheia.');
+      const r = { id: uid(), shop_id, professional_id: professional_id || null, service_id: service_id || null, date, name: name.trim().slice(0, 80), phone: ph, status: 'waiting', created_at: nowIso() };
+      db.waitlist.push(r);
+      db.notifications.push({ id: uid(), shop_id, professional_id: professional_id || null, kind: 'waitlist', title: 'Entrou na lista de espera', body: `${r.name.split(' ')[0]} quer um horário em ${date.split('-').reverse().slice(0, 2).join('/')} se alguém cancelar.`, created_at: nowIso(), read_at: null });
+      commit(); return r;
+    },
+    setWaitlist(id, status) { const r = db.waitlist.find((x) => x.id === id); if (!r) return; requireMember(r.shop_id); r.status = status; commit(); },
+
     createShop(input) {
       // rpc('create_shop', {...}) + uploads no bucket media/<shop_id>/
       const u = me(); if (!u) throw err('Sessão expirada. Entre de novo.');
       const slugE = C.slugError(input.slug, db.profiles.map((p) => p.slug)); if (slugE) throw err(slugE);
-      const shop = { id: uid(), name: input.shopName.trim(), city: input.city || '', address: input.address || '', whatsapp: input.whatsapp || '', instagram: input.instagram || '', timezone: C.DEFAULT_TZ, policy: defaultPolicy(), demo: !!input.demo, created_at: nowIso() };
+      const shop = { id: uid(), name: input.shopName.trim(), city: input.city || '', address: input.address || '', whatsapp: input.whatsapp || '', instagram: input.instagram || '', timezone: C.DEFAULT_TZ, policy: defaultPolicy(), demo: !!input.demo, plan: Store.planAvailable(input.plan) ? input.plan : (Store.founderLeft() > 0 ? 'fundador' : 'profissional'), plan_since: nowIso(), created_at: nowIso() };
       const prof = { id: uid(), shop_id: shop.id, user_id: u.id, display_name: input.displayName.trim(), specialty: input.specialty || '', active: true, sort: 0, schedule: defaultSchedule() };
       db.shops.push(shop); db.members.push({ shop_id: shop.id, user_id: u.id, role: 'owner' }); db.professionals.push(prof);
       db.profiles.push({ professional_id: prof.id, shop_id: shop.id, slug: input.slug, bio: input.bio || '', avatar: input.avatar || '', banner: input.banner || '', accent: '#F9A21B', published: true, welcome: input.welcome || '' });
@@ -166,6 +197,8 @@
     },
     addProfessional(shopId, { name, specialty, slug }) {
       requireMember(shopId);
+      { const sh = db.shops.find((s) => s.id === shopId), pl = C.planOf(sh), n = db.professionals.filter((p) => p.shop_id === shopId && p.active !== false).length;
+        if (pl.maxChairs && n >= pl.maxChairs) throw err(`O plano ${pl.name} inclui ${pl.maxChairs} cadeira. Mude para o Profissional para adicionar mais.`); }
       const e = C.slugError(slug, db.profiles.map((p) => p.slug)); if (e) throw err(e);
       const owner = db.professionals.find((p) => p.shop_id === shopId);
       const prof = { id: uid(), shop_id: shopId, user_id: null, display_name: name.trim(), specialty: specialty || '', active: true, sort: db.professionals.filter((p) => p.shop_id === shopId).length, schedule: JSON.parse(JSON.stringify(owner ? owner.schedule : defaultSchedule())) };
@@ -209,7 +242,7 @@
         db.appointments.push(appt);
         db.notifications.push({ id: uid(), shop_id: shop.id, professional_id, appointment_id: appt.id, kind: 'new_booking', title: 'Novo agendamento',
           body: `${client.name.split(' ')[0]} marcou ${v.svc.name} para ${fmtWhen(appt.start_at, shop.timezone)}.`, created_at: nowIso(), read_at: null });
-        C.enqueue(db.jobs, C.reminderJobs(appt).filter((j) => j.kind === 'barber_upcoming' || appt.notify_opt_in).map((j) => ({ ...j, shop_id: shop.id, status: 'pending' })));
+        C.enqueue(db.jobs, C.jobsFor(shop, appt).map((j) => ({ ...j, shop_id: shop.id, status: 'pending' })));
         commit();
         return { appointment: appt, token: tok, code: appt.id.slice(0, 6).toUpperCase() };
       });
@@ -231,6 +264,7 @@
         cancelJobs(a.id);
         const c = db.clients.find((x) => x.id === a.client_id);
         db.notifications.push({ id: uid(), shop_id: a.shop_id, professional_id: a.professional_id, appointment_id: a.id, kind: 'cancelled', title: 'Cliente cancelou', body: `${c.name.split(' ')[0]} cancelou o horário de ${fmtWhen(a.start_at, shop.timezone)}.`, created_at: nowIso(), read_at: null });
+        freedSlot(a, shop);
         commit(); return bookingView(a);
       });
     },
@@ -243,7 +277,7 @@
         const v = C.validateBooking(db, { professional_id: a.professional_id, service_id: a.service_id, start_at, ignore_id: a.id }, new Date());
         if (!v.ok) throw err(v.message || 'Horário indisponível.');
         const old = a.start_at; a.start_at = v.start_at; a.end_at = v.end_at;
-        cancelJobs(a.id); C.enqueue(db.jobs, C.reminderJobs(a).filter((j) => j.kind === 'barber_upcoming' || a.notify_opt_in).map((j) => ({ ...j, shop_id: a.shop_id, status: 'pending' })));
+        cancelJobs(a.id); C.enqueue(db.jobs, C.jobsFor(db.shops.find((x) => x.id === a.shop_id), a).map((j) => ({ ...j, shop_id: a.shop_id, status: 'pending' })));
         db.notifications.push({ id: uid(), shop_id: a.shop_id, professional_id: a.professional_id, appointment_id: a.id, kind: 'rescheduled', title: 'Horário reagendado', body: `De ${fmtWhen(old, shop.timezone)} para ${fmtWhen(a.start_at, shop.timezone)}.`, created_at: nowIso(), read_at: null });
         commit(); return bookingView(a);
       });
@@ -273,7 +307,7 @@
     },
     setStatus(id, status) {
       const a = db.appointments.find((x) => x.id === id); requireMember(a.shop_id);
-      a.status = status; if (status === 'cancelled') { a.cancelled_by = 'shop'; a.cancelled_at = nowIso(); cancelJobs(a.id); }
+      a.status = status; if (status === 'cancelled') { a.cancelled_by = 'shop'; a.cancelled_at = nowIso(); cancelJobs(a.id); freedSlot(a, db.shops.find((s) => s.id === a.shop_id)); }
       commit();
     },
     rescheduleShop(id, start_at, force) {
@@ -283,7 +317,7 @@
         const end_at = new Date(+new Date(start_at) + svc.duration_min * 60000).toISOString();
         if (C.hasConflict(db.appointments, a.professional_id, start_at, end_at, prof.schedule.bufferMin || 0, a.id)) throw err('Conflito com outro atendimento.');
         a.start_at = new Date(start_at).toISOString(); a.end_at = end_at; if (a.status === 'no_show') a.status = 'confirmed';
-        cancelJobs(a.id); C.enqueue(db.jobs, C.reminderJobs(a).filter((j) => j.kind === 'barber_upcoming' || a.notify_opt_in).map((j) => ({ ...j, shop_id: a.shop_id, status: 'pending' })));
+        cancelJobs(a.id); C.enqueue(db.jobs, C.jobsFor(db.shops.find((x) => x.id === a.shop_id), a).map((j) => ({ ...j, shop_id: a.shop_id, status: 'pending' })));
         commit();
       });
     },
@@ -349,6 +383,32 @@
     loadDemo() { return seedDemo(); }
   };
 
+  /* Lista de espera (plano Salão completo): quando um horário é cancelado, avisa o barbeiro na hora
+     com quem está esperando aquele dia, e marca essas pessoas como avisadas. */
+  function freedSlot(a, shop) {
+    if (!shop || !C.can(shop, 'espera') || +new Date(a.start_at) < Date.now()) return;
+    const ymd = C.ymdOf(a.start_at, shop.timezone);
+    const w = db.waitlist.filter((x) => x.shop_id === a.shop_id && x.status === 'waiting' && x.date === ymd && (!x.professional_id || x.professional_id === a.professional_id));
+    if (!w.length) return;
+    w.forEach((x) => { x.status = 'notified'; x.notified_at = nowIso(); x.slot_at = a.start_at; });
+    db.notifications.push({ id: uid(), shop_id: a.shop_id, professional_id: a.professional_id, appointment_id: a.id, kind: 'waitlist', title: 'Vaga aberta: lista de espera',
+      body: `Abriu ${fmtWhen(a.start_at, shop.timezone)}. ${w.length === 1 ? w[0].name.split(' ')[0] + ' está' : w.length + ' pessoas estão'} na lista de espera. Toque para avisar pelo WhatsApp.`, created_at: nowIso(), read_at: null });
+  }
+  /* Aniversário (plano Salão completo): um aviso por cliente por ano, no dia. */
+  function birthdayNotes() {
+    let changed = false; const today = C.ymdOf(new Date().toISOString(), C.DEFAULT_TZ), year = today.slice(0, 4);
+    for (const sh of db.shops) {
+      if (!C.can(sh, 'aniversario')) continue;
+      for (const c of db.clients) {
+        if (c.shop_id !== sh.id || c.anonymized || C.birthdayIn(c.birthday, today) !== 0) continue;
+        const key = `bday:${c.id}:${year}`;
+        if (db.notifications.some((n) => n.dedupe_key === key)) continue;
+        db.notifications.push({ id: uid(), shop_id: sh.id, kind: 'birthday', title: 'Aniversário de cliente', body: `Hoje é aniversário de ${c.name.split(' ')[0]}. Mande os parabéns e ofereça um horário.`, client_id: c.id, dedupe_key: key, created_at: nowIso(), read_at: null });
+        changed = true;
+      }
+    }
+    if (changed) commit();
+  }
   function cancelJobs(apptId) { for (const j of db.jobs) if (j.appointment_id === apptId && j.status === 'pending') j.status = 'cancelled'; }
   function fmtWhen(iso, tz) { return `${C.ymdOf(iso, tz).split('-').reverse().slice(0, 2).join('/')} às ${C.hmOf(iso, tz)}`; }
   function bookingView(a) {
@@ -378,6 +438,7 @@
     let slug = o.slug; let i = 2; while (db.profiles.some((p) => p.slug === slug)) slug = o.slug + '-' + i++;
     const { shop, prof } = Store.createShop({ shopName: o.shopName, displayName: o.displayName, slug, city: 'São Paulo – SP', address: 'Rua Augusta, 1450 – Consolação', whatsapp: '+5511987654321', instagram: o.instagram, specialty: 'Degradê e barba', bio: 'Cortes modernos e clássicos, visagismo masculino e barba na navalha quente. Atendimento com hora marcada, sem espera.', avatar: 'img/avatar.jpg', banner: 'img/banner.jpg', demo: true });
     db.profiles.find((p) => p.professional_id === prof.id).welcome = 'Bem-vindo! Escolha seu corte e garanta o horário em menos de um minuto.';
+    shop.plan = 'salao'; // a demonstração mostra todos os recursos
     const S = (name, cat, price, dur, photo, desc) => { const s = { id: uid(), shop_id: shop.id, name, category: cat, price_cents: price, duration_min: dur, photo, description: desc, active: true, sort: db.services.filter((x) => x.shop_id === shop.id).length, created_at: nowIso() }; db.services.push(s); return s; };
     const sv = [
       S('Corte clássico', 'Cortes', 4500, 30, 'img/svc-classico.jpg', 'Tesoura e máquina, acabamento na navalha.'),
@@ -389,6 +450,8 @@
     for (let k = 0; k < 4; k++) db.gallery.push({ id: uid(), shop_id: shop.id, image: ['img/svc-degrade.jpg', 'img/svc-combo.jpg', 'img/svc-classico.jpg', 'img/svc-barba.jpg'][k], sort: k, created_at: nowIso() });
     const names = ['Lucas Souza', 'Rafael Martins', 'João Pedro Lima', 'Carlos Eduardo', 'Bruno Alves', 'Thiago Rocha', 'Gustavo Nunes', 'Felipe Costa', 'André Ribeiro', 'Diego Ferreira', 'Mateus Araújo', 'Vinícius Gomes'];
     const clients = names.map((n, k) => ({ id: uid(), shop_id: shop.id, name: n, phone: '+55119' + String(81000000 + k * 7919).slice(0, 8), notes: k === 0 ? 'Prefere degradê baixo, máquina 1 nas laterais.' : '', favorite: k < 2, created_at: nowIso() }));
+    { const md = (n) => { const t = new Date(Date.now() + n * 864e5); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+      clients[0].birthday = md(0); clients[3].birthday = md(3); clients[6].birthday = md(12); }
     db.clients.push(...clients);
     // atendimentos dos últimos 21 dias + hoje + próximos 6 dias, sem sobreposição
     let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -410,6 +473,7 @@
         if (status === 'completed' && rnd() < 0.93) db.payments.push({ id: uid(), shop_id: shop.id, appointment_id: a.id, amount_cents: svc.price_cents, method: methods[Math.floor(rnd() * methods.length)], paid_at: sl.end, voided: false });
       }
     }
+    db.waitlist.push({ id: uid(), shop_id: shop.id, professional_id: prof.id, service_id: sv[1].id, date: C.addDays(today, C.weekdayOf(C.addDays(today, 1)) === 0 ? 2 : 1), name: 'Henrique Prado', phone: '+5511987001234', status: 'waiting', created_at: nowIso() });
     for (const a of db.appointments) if (a.shop_id === shop.id && ['pending', 'confirmed'].includes(a.status) && +new Date(a.start_at) > now) C.enqueue(db.jobs, C.reminderJobs(a).filter((j) => j.kind === 'barber_upcoming').map((j) => ({ ...j, shop_id: shop.id, status: 'pending' })));
     const nxt = db.appointments.filter((a) => a.shop_id === shop.id && +new Date(a.start_at) > now && a.status !== 'cancelled').sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
     if (nxt) { const c = db.clients.find((x) => x.id === nxt.client_id); db.notifications.push({ id: uid(), shop_id: shop.id, professional_id: prof.id, appointment_id: nxt.id, kind: 'new_booking', title: 'Novo agendamento', body: `${c.name.split(' ')[0]} marcou ${db.services.find((s) => s.id === nxt.service_id).name} para ${fmtWhen(nxt.start_at, tz)}.`, created_at: new Date(now - 18 * 60000).toISOString(), read_at: null }); }
@@ -419,6 +483,7 @@
   }
   const testReady = (window.UI_SKIP_TEST ? Promise.resolve() : seedDemo(TEST)).catch((e) => console.error('conta de teste', e));
   Store.testAccount = { email: TEST.email, password: TEST.password };
+  testReady.then(() => { try { db = load(); birthdayNotes(); } catch (e) {} });
 
   /* ---------- Manter conectado ----------
      O login fica salvo neste aparelho (localStorage). Quando o app roda como artefato do Claude, uma cópia
